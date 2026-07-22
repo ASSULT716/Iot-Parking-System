@@ -7,8 +7,15 @@ import {
 import InteractiveMap from './InteractiveMap';
 import IoTSimulator from './IoTSimulator';
 
+// 🌟 로고 및 텍스트 이미지 임포트
+import logoImg from './Logo.png';
+import textImg from './Text.png';
+
 export default function App() {
   const [activeTab, setActiveTab] = useState('user'); // 'user' | 'provider' | 'iot'
+
+  // 추천 기준 선택 상태 ('distance' | 'price' | 'comprehensive')
+  const [recommendCriterion, setRecommendCriterion] = useState('comprehensive');
 
   // 1. 실시간 현재 시간 관리
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -23,7 +30,7 @@ export default function App() {
 
   // 시간 포맷팅 헬퍼 함수
   const formatHHMM = (date) => {
-    if (!(date instanceof Date) ||isNaN(date)) return '00:00';
+    if (!(date instanceof Date) || isNaN(date)) return '00:00';
     const h = String(date.getHours()).padStart(2, '0');
     const m = String(date.getMinutes()).padStart(2, '0');
     return `${h}:${m}`;
@@ -37,20 +44,20 @@ export default function App() {
     return `${h}:${m}:${s}`;
   };
 
-  // 2. 예상 도착시간 및 10분 단위 절상(올림) 예약 시작시간 계산
+  // 2. 예상 도착시간 및 10분 단위 과반수 기준 반올림 예약 시작시간 계산
   const getReservationStartTime = (now, travelMinutes) => {
     const eta = new Date(now.getTime() + travelMinutes * 60 * 1000);
     const mins = eta.getMinutes();
     const remainder = mins % 10;
-    const addMins = remainder === 0 ? 0 : 10 - remainder;
+    const diffMins = remainder < 5 ? -remainder : 10 - remainder;
     
-    const startTime = new Date(eta.getTime() + addMins * 60 * 1000);
+    const startTime = new Date(eta.getTime() + diffMins * 60 * 1000);
     startTime.setSeconds(0, 0);
     return { eta, startTime };
   };
 
   const { eta: etaTime, startTime: reservationStartTime } = getReservationStartTime(currentTime, travelTimeMinutes);
-  const startTimeStr = formatHHMM(reservationStartTime);
+  const baseStartTimeStr = formatHHMM(reservationStartTime);
 
   const [userProfile, setUserProfile] = useState({
     name: '박훈희',
@@ -58,90 +65,160 @@ export default function App() {
     carPlate: '171허 2251'
   });
 
-  // 주차장 리스트
+  const [parkingLotConfig, setParkingLotConfig] = useState({
+    name: '제주시 서사로 주택가 공유주차면 #A-102',
+    address: '제주특별자치도 제주시 서사로 9',
+    hourlyRate: 3600,
+    maxDailyRate: 15000,
+    operatingHours: '08:00 ~ 22:00', // 제공자 설정 유휴 시간
+    todayEarnings: 16000
+  });
+
+  // 예약 상태
+  const [reservation, setReservation] = useState({
+    isReserved: false,
+    reservedPlate: '',
+    userName: '',
+    timeSlot: '',
+    reservedLot: null
+  });
+
+  // 🔥 제공자가 운영 시간 변경 시 기존 예약과 충돌하는지 검사하는 로직
+  const handleProviderHoursChange = (newHours) => {
+    if (reservation.isReserved && reservation.reservedLot?.id === 'A-102') {
+      try {
+        const [newOpen, newClose] = newHours.split('~').map(s => s.trim());
+        const [openH, openM] = newOpen.split(':').map(Number);
+        const [closeH, closeM] = newClose.split(':').map(Number);
+        const openMins = openH * 60 + openM;
+        const closeMins = closeH * 60 + closeM;
+
+        const timeSlotParts = reservation.timeSlot.split('~');
+        if (timeSlotParts.length >= 2) {
+          const startTimePart = timeSlotParts[0].trim();
+          const [resH, resM] = startTimePart.split(':').map(Number);
+          const resMins = resH * 60 + resM;
+
+          if (resMins < openMins || resMins > closeMins) {
+            alert('⚠️ 변경하려는 운영 시간이 이미 확정된 예약 시간과 겹치거나 포함되지 않습니다. 운영 시간 변경이 거부되었습니다.');
+            return;
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    setParkingLotConfig({ ...parkingLotConfig, operatingHours: newHours });
+  };
+
+  // 운영 시간 검증 유틸 함수
+  const checkOperatingValidity = (targetTimeStr, hoursStr) => {
+    try {
+      const [openStr, closeStr] = hoursStr.split('~').map(s => s.trim());
+      if (!openStr || !closeStr) return { isValid: true, openStr: '00:00', closeStr: '23:59' };
+
+      const [openH, openM] = openStr.split(':').map(Number);
+      const [closeH, closeM] = closeStr.split(':').map(Number);
+      const [targetH, targetM] = targetTimeStr.split(':').map(Number);
+
+      const openTotalMins = openH * 60 + openM;
+      const closeTotalMins = closeH * 60 + closeM;
+      const targetTotalMins = targetH * 60 + targetM;
+
+      const isValid = targetTotalMins >= openTotalMins && targetTotalMins <= closeTotalMins;
+      const isBeforeOpen = targetTotalMins < openTotalMins;
+
+      return { isValid, isBeforeOpen, openStr, closeStr };
+    } catch (e) {
+      return { isValid: true, isBeforeOpen: false, openStr: '08:00', closeStr: '22:00' };
+    }
+  };
+
+  // 🔥 우진해장국 실제 위치(제주특별자치도 제주시 서사로 11) 주변 주차장 리스트로 전면 수정
   const [parkingLots] = useState([
     {
       id: 'A-102',
-      name: '제주시 삼도이동 주택가 공유주차면 #A-102',
+      name: '제주시 서사로 주택가 공유주차면 #A-102',
       type: 'private',
       typeLabel: '사설·주택가 공유',
-      address: '제주특별자치도 제주시 북성로 13 (우진해장국 옆)',
+      address: '제주특별자치도 제주시 서사로 9 (우진해장국 옆)',
       distance: '30m',
       walkTime: '도보 30초',
       totalSpots: 1,
       availableSpots: 1,
       baseRate30: 2000,
       hourlyRate: 3600,
+      operatingHours: '08:00 ~ 22:00',
       availableTimeSlots: ['현재 ~ 16:00', '16:00 ~ 18:00', '18:00 ~ 20:00'],
-      isRecommend: true,
       lat: 33.51165,
       lng: 126.52040
     },
     {
       id: 'B-201',
-      name: '삼도2동 민간 주택가 공유주차면 #B-201',
+      name: '서사로 인근 민간 주택가 공유주차면 #B-201',
       type: 'private',
       typeLabel: '사설·주택가 공유',
-      address: '제주특별자치도 제주시 관덕로 15-1',
+      address: '제주특별자치도 제주시 서사로 17',
       distance: '120m',
       walkTime: '도보 2분',
       totalSpots: 3,
       availableSpots: 2,
       baseRate30: 2500,
       hourlyRate: 4200,
+      operatingHours: '09:00 ~ 18:00',
       availableTimeSlots: ['현재 ~ 15:00', '15:00 ~ 19:00'],
-      isRecommend: false,
       lat: 33.51230,
       lng: 126.52180
     },
     {
       id: 'C-105',
-      name: '삼도1동 골목 민간 공유주차면 #C-105',
+      name: '삼도동 서사로 골목 민간 공유주차면 #C-105',
       type: 'private',
       typeLabel: '사설·주택가 공유',
-      address: '제주특별자치도 제주시 전농로 42',
+      address: '제주특별자치도 제주시 서사로 23',
       distance: '180m',
       walkTime: '도보 2분 30초',
       totalSpots: 1,
       availableSpots: 1,
       baseRate30: 3000,
       hourlyRate: 5400,
+      operatingHours: '07:00 ~ 20:00',
       availableTimeSlots: ['현재 ~ 18:00', '18:00 ~ 22:00'],
-      isRecommend: false,
       lat: 33.51090,
       lng: 126.52250
     },
     {
       id: 'D-302',
-      name: '무근성 마을 민간 공유주차면 #D-302',
+      name: '무근성 서사로 빌라 민간 공유주차면 #D-302',
       type: 'private',
       typeLabel: '사설·주택가 공유',
-      address: '제주특별자치도 제주시 무근성7길 8',
+      address: '제주특별자치도 제주시 서사로 5',
       distance: '250m',
       walkTime: '도보 3분 30초',
       totalSpots: 2,
       availableSpots: 1,
       baseRate30: 2200,
       hourlyRate: 4800,
+      operatingHours: '10:00 ~ 23:00',
       availableTimeSlots: ['현재 ~ 14:30', '15:00 ~ 21:00'],
-      isRecommend: false,
       lat: 33.51410,
       lng: 126.51920
     },
     {
       id: 'E-108',
-      name: '칠성로 상가 민간 공유주차면 #E-108',
+      name: '서사로 상가 민간 공유주차면 #E-108',
       type: 'private',
       typeLabel: '사설·주택가 공유',
-      address: '제주특별자치도 제주시 칠성로길 18',
+      address: '제주특별자치도 제주시 서사로 31',
       distance: '310m',
       walkTime: '도보 4분',
       totalSpots: 1,
       availableSpots: 1,
       baseRate30: 2000,
       hourlyRate: 3800,
+      operatingHours: '08:00 ~ 21:00',
       availableTimeSlots: ['현재 ~ 17:00', '17:00 ~ 21:00'],
-      isRecommend: false,
       lat: 33.51380,
       lng: 126.52510
     },
@@ -150,15 +227,15 @@ export default function App() {
       name: '병문천 공영주차장',
       type: 'public',
       typeLabel: '지자체 공영',
-      address: '제주특별자치도 제주시 삼도2동 1120',
+      address: '제주특별자치도 제주시 서사로 39',
       distance: '210m',
       walkTime: '도보 3분',
       totalSpots: 80,
       availableSpots: 14,
       baseRate30: 1000,
       hourlyRate: 2400,
+      operatingHours: '24시간 운영',
       availableTimeSlots: ['24시간 운영 (입차 순)'],
-      isRecommend: false,
       lat: 33.51010,
       lng: 126.51810
     },
@@ -175,7 +252,6 @@ export default function App() {
       baseRate30: 1500,
       hourlyRate: 3000,
       availableTimeSlots: ['24시간 운영 (입차 순)'],
-      isRecommend: false,
       lat: 33.51310,
       lng: 126.52350
     },
@@ -192,18 +268,96 @@ export default function App() {
       baseRate30: 1000,
       hourlyRate: 2000,
       availableTimeSlots: ['24시간 운영 (입차 순)'],
-      isRecommend: false,
       lat: 33.51620,
       lng: 126.52210
     }
   ]);
 
-  const [selectedLot, setSelectedLot] = useState(parkingLots[0]);
+  // 주차장별 개별 유효성 및 예약 시작 시간 산출
+  const getLotReservationDetails = (lot) => {
+    if (lot.type === 'public') {
+      return {
+        isValid: true,
+        effectiveStartTimeStr: baseStartTimeStr,
+        isAdjusted: false
+      };
+    }
 
-  // 🔥 [버그 방지] 안전한 주차장 선택 핸들러
+    const opCheck = checkOperatingValidity(baseStartTimeStr, lot.operatingHours);
+    if (opCheck.isValid) {
+      return {
+        isValid: true,
+        effectiveStartTimeStr: baseStartTimeStr,
+        isAdjusted: false
+      };
+    } else if (opCheck.isBeforeOpen) {
+      return {
+        isValid: true,
+        effectiveStartTimeStr: opCheck.openStr,
+        isAdjusted: true
+      };
+    } else {
+      return {
+        isValid: false,
+        effectiveStartTimeStr: baseStartTimeStr,
+        isAdjusted: false
+      };
+    }
+  };
+
+  // 사용자가 선택한 추천 기준에 따른 최적 주차장 선정
+  const recommendedLotId = (() => {
+    const validLots = parkingLots.map(lot => {
+      const details = getLotReservationDetails(lot);
+      return { lot, details };
+    }).filter(item => item.details.isValid && item.lot.availableSpots > 0);
+
+    if (validLots.length === 0) return parkingLots[0].id;
+
+    validLots.sort((a, b) => {
+      const distA = parseInt(a.lot.distance) || 0;
+      const distB = parseInt(b.lot.distance) || 0;
+      const priceA = a.lot.hourlyRate || 3000;
+      const priceB = b.lot.hourlyRate || 3000;
+
+      if (recommendCriterion === 'distance') {
+        return distA - distB;
+      } else if (recommendCriterion === 'price') {
+        return priceA - priceB;
+      } else {
+        const maxDist = 500;
+        const maxPrice = 6000;
+        const normDistA = distA / maxDist;
+        const normDistB = distB / maxDist;
+        const normPriceA = priceA / maxPrice;
+        const normPriceB = priceB / maxPrice;
+
+        const scoreA = normDistA * 0.6 + normPriceA * 0.4;
+        const scoreB = normDistB * 0.6 + normPriceB * 0.4;
+        return scoreA - scoreB;
+      }
+    });
+
+    return validLots[0].lot.id;
+  })();
+
+  const [selectedLot, setSelectedLot] = useState(() => {
+    const initialRec = parkingLots.find(lot => lot.id === recommendedLotId);
+    return initialRec || parkingLots[0];
+  });
+
+  // 추천 주차장이나 추천 기준 변경 시 자동 선택 동기화
+  useEffect(() => {
+    const targetLot = parkingLots.find(lot => lot.id === recommendedLotId);
+    if (targetLot) {
+      setSelectedLot(targetLot);
+    }
+  }, [recommendCriterion, recommendedLotId]);
+
+  // 안전한 주차장 선택 핸들러
   const handleSelectLot = (targetLot) => {
     if (!targetLot || typeof targetLot !== 'object' || !targetLot.id) {
-      return; // 이벤트 객체가 넘겨온 경우 무시
+      return; 
     }
     setSelectedLot(targetLot);
   };
@@ -211,27 +365,12 @@ export default function App() {
   // 10분 단위 선택 (기본 30분)
   const [selectedMinutes, setSelectedMinutes] = useState(30);
 
-  // 예약 상태
-  const [reservation, setReservation] = useState({
-    isReserved: false,
-    reservedPlate: '',
-    userName: '',
-    timeSlot: '',
-    reservedLot: null
-  });
-
-  const [parkingLotConfig, setParkingLotConfig] = useState({
-    name: '제주시 삼도이동 주택가 공유주차면 #A-102',
-    address: '제주특별자치도 제주시 북성로 13',
-    hourlyRate: 3600,
-    maxDailyRate: 15000,
-    operatingHours: '08:00 ~ 22:00',
-    todayEarnings: 16000
-  });
-
   const [showArsModal, setShowArsModal] = useState(false);
 
-  // 🔥 [버그 방지] 널 체크가 추가된 안전한 요금 계산 로직
+  const selectedLotDetails = getLotReservationDetails(selectedLot);
+  const startTimeStr = selectedLotDetails.effectiveStartTimeStr;
+
+  // 안전한 요금 계산 로직
   const calculateFee = (lot, minutes) => {
     if (!lot || typeof lot !== 'object' || typeof lot.baseRate30 !== 'number') {
       return 0;
@@ -255,10 +394,14 @@ export default function App() {
     return remainderMins === 0 ? `${hours}시간` : `${hours}시간 ${remainderMins}분`;
   };
 
-  // 주차장 목록 '현재 ~ HH:MM' 문자열 변환
-  const formatSlotText = (slotStr) => {
+  // 주차장 목록 텍스트 변환
+  const formatSlotText = (lot, slotStr) => {
     if (!slotStr) return '';
-    return slotStr.replace('현재', `${startTimeStr} 부터`);
+    const details = getLotReservationDetails(lot);
+    if (details.isAdjusted) {
+      return slotStr.replace('현재', `${details.effectiveStartTimeStr} (오픈시작) 부터`);
+    }
+    return slotStr.replace('현재', `${baseStartTimeStr} 부터`);
   };
 
   const handleBooking = () => {
@@ -267,10 +410,19 @@ export default function App() {
       return;
     }
 
+    if (!selectedLotDetails.isValid) {
+      alert(`선택하신 주차장의 유휴 운영 시간(${selectedLot.operatingHours}) 외의 시간에는 예약할 수 없습니다.`);
+      return;
+    }
+
     const calculatedFee = calculateFee(selectedLot, selectedMinutes);
     const durationText = formatMinutesText(selectedMinutes);
 
-    const endTime = new Date(reservationStartTime.getTime() + selectedMinutes * 60 * 1000);
+    const [startH, startM] = startTimeStr.split(':').map(Number);
+    const actualStartDateTime = new Date(reservationStartTime);
+    actualStartDateTime.setHours(startH, startM, 0, 0);
+
+    const endTime = new Date(actualStartDateTime.getTime() + selectedMinutes * 60 * 1000);
     const endTimeStr = formatHHMM(endTime);
     const slotText = `${startTimeStr} ~ ${endTimeStr} (${durationText})`;
 
@@ -296,17 +448,18 @@ export default function App() {
     });
   };
 
+  const validPrivateLot = parkingLots.find(lot => lot.type === 'private' && getLotReservationDetails(lot).isValid) || parkingLots[0];
   const currentIotTarget = reservation.isReserved && reservation.reservedLot 
     ? reservation.reservedLot 
-    : (selectedLot || parkingLots[0]);
+    : (selectedLot?.type === 'private' ? selectedLot : validPrivateLot);
 
   return (
     <div className="min-h-screen bg-gray-900 text-gray-100 font-sans pb-12">
       <header className="sticky top-0 z-50 bg-gray-950/90 backdrop-blur-md border-b border-gray-800 px-4 py-3">
         <div className="max-w-md mx-auto flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
-            <span className="font-black text-sm tracking-wide text-blue-400">PARK-IoT PoC</span>
+            <img src={logoImg} alt="로고" className="w-8 h-8 rounded-xl object-cover" />
+            <img src={textImg} alt="상호명" className="h-4 w-auto object-contain" />
           </div>
 
           <div className="flex bg-gray-900 p-1 rounded-xl border border-gray-800 text-xs font-medium">
@@ -372,18 +525,18 @@ export default function App() {
               </div>
             </div>
 
-            {/* 목적지 정보 및 이동/도착 예정 시간 계산 카드 */}
+            {/* 🔥 목적지 주소를 실제 우진해장국 위치(제주 제주시 서사로 11)로 반영 */}
             <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs text-blue-400 font-bold">
                   <Navigation className="w-4 h-4" /> 목적지 기반 주차장 자동 추천
                 </div>
                 <span className="text-xs bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-bold">
-                  도착 시점 100% 매칭
+                  실제 위치 연동됨
                 </span>
               </div>
               
-              <div className="text-base font-extrabold text-white">📍 우진해장국 (제주 제주시 북성로 13)</div>
+              <div className="text-base font-extrabold text-white">📍 우진해장국 (제주 제주시 서사로 11)</div>
               
               <div className="pt-2 border-t border-gray-700/50 text-xs space-y-1.5">
                 <div className="flex items-center justify-between text-gray-300">
@@ -398,18 +551,16 @@ export default function App() {
                 </div>
                 <div className="flex items-center justify-between bg-blue-950/60 p-2.5 rounded-xl border border-blue-500/40">
                   <span className="text-blue-300 font-bold flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5 text-blue-400" /> 예약 시작 시간:
+                    <Sparkles className="w-3.5 h-3.5 text-blue-400" /> 예약 기준 시작 시간:
                   </span>
                   <span className="font-mono text-emerald-400 font-extrabold text-sm">{startTimeStr} 부터</span>
                 </div>
-                <p className="text-[11px] text-gray-500 text-right">
-                  * 예상 도착시간인 {startTimeStr}부터 예약이 시작됩니다.
-                </p>
               </div>
             </div>
 
             {/* 지도 컴포넌트 */}
             <InteractiveMap
+              key="driver-map"
               parkingLots={parkingLots}
               selectedLot={selectedLot}
               onSelectLot={handleSelectLot}
@@ -418,12 +569,52 @@ export default function App() {
             {/* 주차장 리스트 */}
             <div className="space-y-2.5">
               <div className="text-xs font-bold text-gray-300 flex items-center justify-between px-1">
-                <span>목적지 주변 주차장 목록 ({parkingLots.length}곳)</span>
-                <span className="text-gray-500 text-[11px]">카드 선택 시 지도 위치 동기화</span>
+                <span>우진해장국 주변 주차장 목록 ({parkingLots.length}곳)</span>
+                <span className="text-gray-500 text-[11px]">최적 추천 자동 선택됨</span>
+              </div>
+
+              {/* 추천 기준 선택 탭 UI */}
+              <div className="bg-gray-800/90 p-2 rounded-xl border border-gray-700 flex items-center justify-between text-xs">
+                <span className="text-gray-400 font-bold ml-1">추천 가중치:</span>
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => setRecommendCriterion('distance')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                      recommendCriterion === 'distance' 
+                        ? 'bg-blue-600 text-white shadow' 
+                        : 'bg-gray-900 text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    거리 우선
+                  </button>
+                  <button
+                    onClick={() => setRecommendCriterion('price')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                      recommendCriterion === 'price' 
+                        ? 'bg-blue-600 text-white shadow' 
+                        : 'bg-gray-900 text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    가격 우선
+                  </button>
+                  <button
+                    onClick={() => setRecommendCriterion('comprehensive')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                      recommendCriterion === 'comprehensive' 
+                        ? 'bg-blue-600 text-white shadow' 
+                        : 'bg-gray-900 text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    종합 추천 (거리 우대)
+                  </button>
+                </div>
               </div>
 
               {parkingLots.map((lot) => {
                 const isSelected = selectedLot?.id === lot.id;
+                const lotDetails = getLotReservationDetails(lot);
+                const isRecommend = lot.id === recommendedLotId;
+
                 return (
                   <div
                     key={lot.id}
@@ -443,9 +634,14 @@ export default function App() {
                         }`}>
                           {lot.typeLabel}
                         </span>
-                        {lot.isRecommend && (
+                        {isRecommend && lotDetails.isValid && (
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
                             <Sparkles className="w-3 h-3" /> 최적 추천
+                          </span>
+                        )}
+                        {!lotDetails.isValid && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-300 border border-red-500/30">
+                            운영 마감 (예약 불가)
                           </span>
                         )}
                       </div>
@@ -454,7 +650,7 @@ export default function App() {
                           최초 30분 {(lot.baseRate30 || 0).toLocaleString()}원
                         </div>
                         <div className="text-[10px] text-gray-400">
-                          시간당 {(lot.hourlyRate || 0).toLocaleString()}원
+                          시간당 {(lot.hourlyRate || 0).toLocaleString()}원 ({lot.operatingHours})
                         </div>
                       </div>
                     </div>
@@ -481,10 +677,10 @@ export default function App() {
                         <div className="text-[10px] text-gray-400">
                           {lot.type === 'private' ? '도착시점 가능 시간' : '운영 방식'}
                         </div>
-                        <div className="font-bold text-blue-300 text-[11px] truncate">
+                        <div className={`font-bold text-[11px] truncate ${lotDetails.isValid ? 'text-blue-300' : 'text-red-400'}`}>
                           {lot.type === 'private' 
-                            ? formatSlotText(lot.availableTimeSlots[0]) 
-                            : lot.availableTimeSlots[0]}
+                            ? formatSlotText(lot, lot?.availableTimeSlots?.[0]) 
+                            : lot?.availableTimeSlots?.[0]}
                         </div>
                       </div>
                     </div>
@@ -501,26 +697,39 @@ export default function App() {
                 </span>
               </div>
 
-              {/* 공영 주차장인 경우 */}
               {selectedLot?.type === 'public' ? (
                 <div className="p-4 bg-gray-900/90 rounded-xl border border-amber-500/40 space-y-3 text-center">
                   <div className="text-xs font-bold text-amber-400 flex items-center justify-center gap-1.5">
                     <AlertTriangle className="w-4 h-4" /> 지자체 공영주차장 이용 안내
                   </div>
                   <div className="text-xs text-gray-300 leading-relaxed">
-                    공영주차장은 사전 예약이 불가능하며, <br />
-                    <span className="text-emerald-400 font-bold">현장 입차 순(선착순)</span>으로 운영됩니다.
+                    공영주차장은 현장 선착순 입차로 운영되며 <br />
+                    <span className="text-emerald-400 font-bold">ARS 사전 예약을 지원하지 않습니다.</span><br />
+                    현장에 도착하신 순서대로 입차해주시기 바랍니다.
                   </div>
                   <button
-                    disabled
-                    className="w-full py-3 bg-gray-800/60 text-gray-500 font-bold rounded-xl text-xs cursor-not-allowed border border-gray-700/50"
+                    onClick={() => alert(`🧭 [${selectedLot.name}] T map 경로 안내를 시작합니다. 지도를 참고하여 현장 선착순으로 입차해 주세요.`)}
+                    className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-xl text-sm shadow-xl shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    공영주차장은 예약 불가 (선착순 입차)
+                    <Navigation className="w-4 h-4" /> T map 공영주차장 경로 설정 및 길안내 시작
                   </button>
                 </div>
               ) : (
-                /* 사설 공유 주차장인 경우 */
                 <>
+                  {!selectedLotDetails.isValid && (
+                    <div className="p-3 bg-red-950/80 border border-red-500/50 rounded-xl text-xs text-red-300 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />
+                      <span>이 주차장의 유휴 운영 시간(<strong>{selectedLot?.operatingHours}</strong>)을 초과하여 예약할 수 없습니다.</span>
+                    </div>
+                  )}
+
+                  {selectedLotDetails.isAdjusted && (
+                    <div className="p-3 bg-blue-950/80 border border-blue-500/50 rounded-xl text-xs text-blue-300 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 shrink-0 text-blue-400" />
+                      <span>도착 시간이 오픈 시간보다 일러, 예약 시작 시간이 오픈 첫 시간인 <strong>{startTimeStr}</strong>으로 자동 조정되었습니다.</span>
+                    </div>
+                  )}
+
                   <div className="space-y-2">
                     <div className="flex items-center justify-between bg-gray-900 p-2 rounded-xl border border-gray-700">
                       <button
@@ -607,13 +816,20 @@ export default function App() {
                     </div>
                   ) : (
                     <button
+                      disabled={!selectedLotDetails.isValid}
                       onClick={handleBooking}
-                      className="w-full py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black rounded-xl text-sm shadow-xl shadow-blue-600/25 transition-all flex items-center justify-center gap-2"
+                      className={`w-full py-3.5 font-black rounded-xl text-sm shadow-xl transition-all flex items-center justify-center gap-2 ${
+                        selectedLotDetails.isValid 
+                          ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-blue-600/25 cursor-pointer' 
+                          : 'bg-gray-800 text-gray-500 border border-gray-700 cursor-not-allowed shadow-none'
+                      }`}
                     >
                       <CreditCard className="w-4 h-4" />
-                      {selectedMinutes <= 20
-                        ? `${startTimeStr} 부터 ${formatMinutesText(selectedMinutes)} 예약 (회차 무료) & T map`
-                        : `${startTimeStr} 부터 ${formatMinutesText(selectedMinutes)} 예약 결제 & T map`}
+                      {selectedLotDetails.isValid 
+                        ? (selectedMinutes <= 20 
+                            ? `${startTimeStr} 부터 ${formatMinutesText(selectedMinutes)} 예약 (회차 무료) & T map` 
+                            : `${startTimeStr} 부터 ${formatMinutesText(selectedMinutes)} 예약 결제 & T map`)
+                        : '운영 시간 외 예약 불가'}
                     </button>
                   )}
                 </>
@@ -700,11 +916,11 @@ export default function App() {
               </div>
 
               <div>
-                <label className="text-xs text-gray-400 block mb-1">유휴 주차 공간 오픈 시간</label>
+                <label className="text-xs text-gray-400 block mb-1">유휴 주차 공간 오픈 시간 (예약 충돌 방지 적용)</label>
                 <input
                   type="text"
                   value={parkingLotConfig.operatingHours}
-                  onChange={(e) => setParkingLotConfig({ ...parkingLotConfig, operatingHours: e.target.value })}
+                  onChange={(e) => handleProviderHoursChange(e.target.value)}
                   className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none"
                 />
               </div>
