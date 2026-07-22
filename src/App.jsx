@@ -592,7 +592,7 @@ export default function App() {
                 activeTab === 'user' ? 'bg-blue-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              🚗 운전자
+              운전자 🚗
             </button>
             <button
               onClick={() => setActiveTab('provider')}
@@ -600,7 +600,7 @@ export default function App() {
                 activeTab === 'provider' ? 'bg-indigo-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              🏠 제공자
+              제공자 🏠
             </button>
             <button
               onClick={() => setActiveTab('iot')}
@@ -608,7 +608,7 @@ export default function App() {
                 activeTab === 'iot' ? 'bg-emerald-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              📟 현장 IoT
+              현장 IoT 📟
             </button>
           </div>
         </div>
