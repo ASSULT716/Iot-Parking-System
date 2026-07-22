@@ -1,0 +1,485 @@
+import React, { useState } from 'react';
+import { 
+  Navigation, MapPin, Clock, CreditCard, Car, Settings, 
+  Phone, ShieldCheck, TrendingUp, ChevronRight, Sparkles, UserCheck, 
+  Layers, Footprints, CheckCircle2
+} from 'lucide-react';
+import InteractiveMap, { DESTINATION_GEO } from './InteractiveMap';
+import IoTSimulator from './IoTSimulator';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('user'); // 'user' | 'provider' | 'iot'
+
+  const [userProfile, setUserProfile] = useState({
+    name: '박훈희',
+    phone: '010-1234-5678',
+    carPlate: '171허 2251'
+  });
+
+  // 실제 위도(lat), 경도(lng) 좌표가 적용된 주차장 리스트
+  const [parkingLots] = useState([
+    {
+      id: 'A-102',
+      name: '제주시 삼도이동 주택가 공유주차면 #A-102',
+      type: 'private',
+      typeLabel: '사설·주택가 공유',
+      address: '제주특별자치도 제주시 북성로 13 (우진해장국 옆)',
+      distance: '30m',
+      walkTime: '도보 30초',
+      totalSpots: 1,
+      availableSpots: 1,
+      hourlyRate: 2000,
+      availableTimeSlots: ['현재 ~ 16:00', '16:00 ~ 18:00', '18:00 ~ 20:00'],
+      isRecommend: true,
+      lat: 33.51165,
+      lng: 126.52040
+    },
+    {
+      id: 'B-201',
+      name: '삼도2동 민간 주택가 공유주차면 #B-201',
+      type: 'private',
+      typeLabel: '사설·주택가 공유',
+      address: '제주특별자치도 제주시 관덕로 15-1',
+      distance: '120m',
+      walkTime: '도보 2분',
+      totalSpots: 3,
+      availableSpots: 2,
+      hourlyRate: 1800,
+      availableTimeSlots: ['현재 ~ 15:00', '15:00 ~ 19:00'],
+      isRecommend: false,
+      lat: 33.51230,
+      lng: 126.52180
+    },
+    {
+      id: 'PUB-1',
+      name: '병문천 공영주차장',
+      type: 'public',
+      typeLabel: '지자체 공영',
+      address: '제주특별자치도 제주시 삼도2동 1120',
+      distance: '210m',
+      walkTime: '도보 3분',
+      totalSpots: 80,
+      availableSpots: 14,
+      hourlyRate: 1000,
+      availableTimeSlots: ['24시간 운영 (입차 순)'],
+      isRecommend: false,
+      lat: 33.51010,
+      lng: 126.51810
+    },
+    {
+      id: 'PUB-2',
+      name: '관덕정 공영주차장',
+      type: 'public',
+      typeLabel: '지자체 공영',
+      address: '제주특별자치도 제주시 관덕로 25',
+      distance: '350m',
+      walkTime: '도보 5분',
+      totalSpots: 45,
+      availableSpots: 3,
+      hourlyRate: 1000,
+      availableTimeSlots: ['24시간 운영 (입차 순)'],
+      isRecommend: false,
+      lat: 33.51310,
+      lng: 126.52350
+    }
+  ]);
+
+  const [selectedLot, setSelectedLot] = useState(parkingLots[0]);
+  const [selectedHours, setSelectedHours] = useState(2);
+
+  const [reservation, setReservation] = useState({
+    isReserved: false,
+    reservedPlate: '',
+    userName: '',
+    timeSlot: ''
+  });
+
+  const [parkingLotConfig, setParkingLotConfig] = useState({
+    name: '제주시 삼도이동 주택가 공유주차면 #A-102',
+    address: '제주특별자치도 제주시 북성로 13',
+    hourlyRate: 2000,
+    maxDailyRate: 15000,
+    operatingHours: '08:00 ~ 22:00',
+    todayEarnings: 16000
+  });
+
+  const [showArsModal, setShowArsModal] = useState(false);
+
+  const handleBooking = () => {
+    setReservation({
+      isReserved: true,
+      reservedPlate: userProfile.carPlate,
+      userName: userProfile.name,
+      timeSlot: `현재 ~ ${selectedHours}시간 후`
+    });
+    alert(`🎉 [${selectedLot.name}] 예약이 확정되었습니다!\n내비게이션으로 길안내를 시작합니다.`);
+  };
+
+  const handleCancelBooking = () => {
+    setReservation({
+      isReserved: false,
+      reservedPlate: '',
+      userName: '',
+      timeSlot: ''
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-900 text-gray-100 font-sans pb-12">
+      <header className="sticky top-0 z-50 bg-gray-950/90 backdrop-blur-md border-b border-gray-800 px-4 py-3">
+        <div className="max-w-md mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
+            <span className="font-black text-sm tracking-wide text-blue-400">PARK-IoT PoC</span>
+          </div>
+
+          <div className="flex bg-gray-900 p-1 rounded-xl border border-gray-800 text-xs font-medium">
+            <button
+              onClick={() => setActiveTab('user')}
+              className={`px-3 py-1.5 rounded-lg transition-all ${
+                activeTab === 'user' ? 'bg-blue-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              🚗 운전자
+            </button>
+            <button
+              onClick={() => setActiveTab('provider')}
+              className={`px-3 py-1.5 rounded-lg transition-all ${
+                activeTab === 'provider' ? 'bg-indigo-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              🏠 제공자
+            </button>
+            <button
+              onClick={() => setActiveTab('iot')}
+              className={`px-3 py-1.5 rounded-lg transition-all ${
+                activeTab === 'iot' ? 'bg-emerald-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              📟 현장 IoT
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-md mx-auto p-4">
+        {activeTab === 'user' && (
+          <div className="space-y-4">
+            
+            {/* 내 프로필 카드 */}
+            <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg">
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-xs text-gray-400 font-bold uppercase tracking-wider">내 프로필 & 차량번호</span>
+                <span className="text-xs bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded-full border border-blue-500/30">
+                  본인 인증 완료
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-sm font-bold text-gray-200">{userProfile.name} 님</div>
+                  <div className="text-xs text-gray-400">{userProfile.phone}</div>
+                </div>
+                <div className="flex items-center gap-2 bg-gray-900 px-3 py-1.5 rounded-xl border border-gray-700">
+                  <Car className="w-4 h-4 text-blue-400" />
+                  <input
+                    type="text"
+                    value={userProfile.carPlate}
+                    onChange={(e) => setUserProfile({ ...userProfile, carPlate: e.target.value })}
+                    className="bg-transparent text-sm font-extrabold text-white w-24 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 목적지 정보 */}
+            <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg">
+              <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center gap-1.5 text-xs text-blue-400 font-bold">
+                  <Navigation className="w-4 h-4" /> 목적지 기반 주차장 자동 추천
+                </div>
+                <span className="text-xs bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-bold">
+                  도착 시점 100% 매칭
+                </span>
+              </div>
+              <div className="text-base font-extrabold text-white">📍 우진해장국 (제주 제주시 북성로 13)</div>
+              <div className="text-xs text-gray-400 mt-1 flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5 text-red-400" /> 현재 위치에서 차량 이동: <span className="text-amber-400 font-bold">약 12분 소요</span>
+              </div>
+            </div>
+
+            {/* 🗺️ 인터랙티브 드래그/줌 가능 지도 컴포넌트 */}
+            <InteractiveMap
+              parkingLots={parkingLots}
+              selectedLot={selectedLot}
+              onSelectLot={setSelectedLot}
+            />
+
+            {/* 주차장 리스트 */}
+            <div className="space-y-2.5">
+              <div className="text-xs font-bold text-gray-300 flex items-center justify-between px-1">
+                <span>목적지 주변 주차장 목록</span>
+                <span className="text-gray-500 text-[11px]">카드 선택 시 지도 위치 동기화</span>
+              </div>
+
+              {parkingLots.map((lot) => {
+                const isSelected = selectedLot.id === lot.id;
+                return (
+                  <div
+                    key={lot.id}
+                    onClick={() => setSelectedLot(lot)}
+                    className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-950/70 border-blue-500 shadow-xl ring-1 ring-blue-500/50'
+                        : 'bg-gray-800/80 border-gray-700/60 hover:border-gray-600'
+                    }`}
+                  >
+                    <div className="flex justify-between items-start mb-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          lot.type === 'private' 
+                            ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30' 
+                            : 'bg-green-500/20 text-green-300 border border-green-500/30'
+                        }`}>
+                          {lot.typeLabel}
+                        </span>
+                        {lot.isRecommend && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                            <Sparkles className="w-3 h-3" /> 최적 추천
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <span className="text-sm font-black text-amber-400">
+                          {lot.hourlyRate.toLocaleString()}원
+                        </span>
+                        <span className="text-[10px] text-gray-400"> / 시간</span>
+                      </div>
+                    </div>
+
+                    <div className="text-sm font-bold text-white mb-1 flex items-center justify-between">
+                      <span>{lot.name}</span>
+                      {isSelected && <CheckCircle2 className="w-4 h-4 text-blue-400" />}
+                    </div>
+                    <div className="text-xs text-gray-400 mb-2 flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-red-400" /> {lot.address} (<span className="text-amber-300 font-bold">{lot.walkTime}</span>)
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-gray-700/50 text-xs">
+                      <div className="bg-gray-900/80 p-2 rounded-xl border border-gray-800">
+                        <div className="text-[10px] text-gray-400">남은 주차 가능 대수</div>
+                        <div className={`font-black ${
+                          lot.availableSpots > 0 ? 'text-emerald-400' : 'text-red-400'
+                        }`}>
+                          {lot.availableSpots}대 / <span className="text-gray-500 text-[11px] font-normal">총 {lot.totalSpots}대</span>
+                        </div>
+                      </div>
+
+                      <div className="bg-gray-900/80 p-2 rounded-xl border border-gray-800">
+                        <div className="text-[10px] text-gray-400">
+                          {lot.type === 'private' ? '현재 예약가능 시간' : '운영 방식'}
+                        </div>
+                        <div className="font-bold text-blue-300 text-[11px] truncate">
+                          {lot.availableTimeSlots[0]}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* 결제 및 예약 선택 */}
+            <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg space-y-4">
+              <div className="flex justify-between items-center border-b border-gray-700 pb-2">
+                <span className="text-xs text-gray-300 font-bold flex items-center gap-1">
+                  <Clock className="w-4 h-4 text-amber-400" /> 선택된 곳: <span className="text-white">{selectedLot.name}</span>
+                </span>
+              </div>
+
+              <div className="flex gap-2">
+                {[1, 2, 3, 4, 5].map((hr) => (
+                  <button
+                    key={hr}
+                    onClick={() => setSelectedHours(hr)}
+                    className={`flex-1 py-2 rounded-xl font-extrabold text-xs transition-all ${
+                      selectedHours === hr
+                        ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400'
+                        : 'bg-gray-900 text-gray-400 border border-gray-700 hover:text-white'
+                    }`}
+                  >
+                    {hr}시간
+                  </button>
+                ))}
+              </div>
+
+              <div className="bg-gray-900 p-3.5 rounded-xl border border-gray-700/80 flex items-center justify-between">
+                <div className="text-xs text-gray-400">예상 선결제 금액</div>
+                <div className="text-lg font-black text-amber-400">
+                  {(selectedLot.hourlyRate * selectedHours).toLocaleString()} 원
+                </div>
+              </div>
+
+              {reservation.isReserved ? (
+                <div className="space-y-2">
+                  <div className="p-3 bg-blue-950/80 border border-blue-500/50 rounded-xl text-xs text-blue-200 flex items-center justify-between">
+                    <div>
+                      <div className="font-bold">현재 예약 완료됨</div>
+                      <div>차량: {reservation.reservedPlate}</div>
+                    </div>
+                    <span className="bg-blue-600 text-white font-bold px-2 py-1 rounded text-[10px]">
+                      IoT 동기화 중
+                    </span>
+                  </div>
+                  <button
+                    onClick={handleCancelBooking}
+                    className="w-full py-3 bg-red-900/40 hover:bg-red-900/60 border border-red-700/50 text-red-300 font-bold rounded-xl text-xs transition-colors"
+                  >
+                    예약 취소하기
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={handleBooking}
+                  className="w-full py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black rounded-xl text-sm shadow-xl shadow-blue-600/25 transition-all flex items-center justify-center gap-2"
+                >
+                  <CreditCard className="w-4 h-4" /> {selectedHours}시간 예약 선결제 & 카카오내비 길안내
+                </button>
+              )}
+            </div>
+
+            {/* ARS 안내 */}
+            <button
+              onClick={() => setShowArsModal(true)}
+              className="w-full p-3.5 bg-emerald-950/60 border border-emerald-500/40 hover:bg-emerald-900/40 rounded-2xl text-left flex items-center justify-between transition-all"
+            >
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-emerald-500/20 text-emerald-400 rounded-xl">
+                  <Phone className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-emerald-300">디지털 약자를 위한 ARS 현장 예약</div>
+                  <div className="text-[11px] text-gray-400">1588-0000 전화 한 통으로 주차 예약</div>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-emerald-400" />
+            </button>
+
+          </div>
+        )}
+
+        {activeTab === 'provider' && (
+          <div className="space-y-4">
+            <div className="bg-indigo-950/40 border border-indigo-500/40 p-4 rounded-2xl shadow-lg">
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-xs text-indigo-300 font-bold flex items-center gap-1">
+                  <UserCheck className="w-4 h-4" /> 주차장 소유주 자격 인증
+                </span>
+                <span className="text-xs bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full font-bold border border-indigo-500/30">
+                  계약서 서약 완료
+                </span>
+              </div>
+              <div className="text-base font-extrabold text-white">{parkingLotConfig.name}</div>
+              <div className="text-xs text-gray-400">{parkingLotConfig.address}</div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60">
+                <div className="text-xs text-gray-400 mb-1 flex items-center gap-1">
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-400" /> 오늘 발생 누적 수익
+                </div>
+                <div className="text-xl font-black text-emerald-400">
+                  {parkingLotConfig.todayEarnings.toLocaleString()} 원
+                </div>
+              </div>
+              <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60">
+                <div className="text-xs text-gray-400 mb-1 flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-blue-400" /> 무단주차 자동 방지
+                </div>
+                <div className="text-xl font-black text-blue-400">100 % 가동중</div>
+              </div>
+            </div>
+
+            <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg space-y-4">
+              <div className="text-xs font-bold text-gray-200 border-b border-gray-700 pb-2 flex items-center gap-1">
+                <Settings className="w-4 h-4 text-indigo-400" /> 주차 요금 및 운영 조건 설정
+              </div>
+
+              <div>
+                <label className="text-xs text-gray-400 block mb-1">시간당 기본 요금 (원)</label>
+                <input
+                  type="number"
+                  step="500"
+                  value={parkingLotConfig.hourlyRate}
+                  onChange={(e) => setParkingLotConfig({ ...parkingLotConfig, hourlyRate: Number(e.target.value) })}
+                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-gray-400 block mb-1">일 최대 금액 제한 (원)</label>
+                <input
+                  type="number"
+                  step="1000"
+                  value={parkingLotConfig.maxDailyRate}
+                  onChange={(e) => setParkingLotConfig({ ...parkingLotConfig, maxDailyRate: Number(e.target.value) })}
+                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-gray-400 block mb-1">유휴 주차 공간 오픈 시간</label>
+                <input
+                  type="text"
+                  value={parkingLotConfig.operatingHours}
+                  onChange={(e) => setParkingLotConfig({ ...parkingLotConfig, operatingHours: e.target.value })}
+                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'iot' && (
+          <div className="space-y-3">
+            <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-xl text-xs text-emerald-300 flex items-center justify-between">
+              <span>현장 단말기 연동 상태</span>
+              <span className="font-bold">ON-LINE</span>
+            </div>
+            
+            <IoTSimulator 
+              reservationData={reservation} 
+              parkingAddress="제주특별자치도 제주시 북성로 13 (우진해장국 옆 공유주차면 #A-102)"
+            />
+          </div>
+        )}
+      </main>
+
+      {/* ARS 안내 모달 */}
+      {showArsModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-gray-900 border border-gray-700 rounded-3xl p-6 max-w-xs w-full text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 bg-emerald-500/20 text-emerald-400 rounded-2xl flex items-center justify-center mx-auto">
+              <Phone className="w-6 h-6 animate-bounce" />
+            </div>
+            <div>
+              <div className="text-xs text-emerald-400 font-bold mb-1">디지털 약자 배려 ARS 서비스</div>
+              <div className="text-lg font-black text-white">1588-0000</div>
+              <div className="text-xs text-gray-400 mt-2">
+                단말기 표지판에 적힌 <br />
+                <span className="text-amber-400 font-bold">주차면 ID: #A-102</span> 번을 누르시면 <br />
+                전화 통화로 간편 결제 및 예약이 완료됩니다.
+              </div>
+            </div>
+            <button
+              onClick={() => setShowArsModal(false)}
+              className="w-full py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-300 font-bold rounded-xl text-xs"
+            >
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
