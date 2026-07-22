@@ -74,13 +74,15 @@ export default function App() {
     todayEarnings: 16000
   });
 
-  // 예약 상태
+  // 예약 상태 (후속 예약 여부 및 이용 분 수 추가)
   const [reservation, setReservation] = useState({
     isReserved: false,
     reservedPlate: '',
     userName: '',
     timeSlot: '',
-    reservedLot: null
+    reservedLot: null,
+    hasFollowingReservation: false,
+    durationMinutes: 30
   });
 
   // 제공자가 운영 시간 변경 시 기존 예약과 충돌하는지 검사하는 로직
@@ -294,21 +296,7 @@ export default function App() {
     );
   }, [parkingLotConfig.operatingHours, parkingLotConfig.hourlyRate, parkingLotConfig.maxParkingMinutes]);
 
-  const [selectedLot, setSelectedLot] = useState(parkingLots[0]);
-  
-  // 10분 단위 선택 (기본 30분)
-  const [selectedMinutes, setSelectedMinutes] = useState(30);
-
-  // 운전자가 선택한 주차장의 최대 주차 가능 시간 제한 적용
-  const maxAllowedMins = selectedLot?.type === 'private' ? (selectedLot.maxParkingMinutes || 180) : 1440;
-
-  useEffect(() => {
-    if (selectedMinutes > maxAllowedMins) {
-      setSelectedMinutes(maxAllowedMins);
-    }
-  }, [selectedLot, maxAllowedMins]);
-
-  // 주차장별 개별 유효성 및 예약 시작 시간 산출
+  // 주차장별 개별 유효성 및 예약 시작 시간 산출 헬퍼 함수
   const getLotReservationDetails = (lot) => {
     if (lot.type === 'public') {
       return {
@@ -353,7 +341,7 @@ export default function App() {
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   };
 
-  // 🔥 추천 기준별 우선순위 정렬 로직 (종합추천: 시간 > 거리/요금 균등(50:50) > 남은 주차대수(공영만))
+  // 🔥 추천 기준별 우선순위 정렬 로직 적용
   const recommendedLotId = (() => {
     const validLots = parkingLots.map(lot => {
       const details = getLotReservationDetails(lot);
@@ -413,6 +401,24 @@ export default function App() {
 
     return validLots[0].lot.id;
   })();
+
+  // 🔥 초기 로딩 시 recommendedLotId를 정확히 반영하여 선택되도록 수정
+  const [selectedLot, setSelectedLot] = useState(() => {
+    const initialTarget = parkingLots.find(lot => lot.id === recommendedLotId);
+    return initialTarget || parkingLots[0];
+  });
+  
+  // 10분 단위 선택 (기본 30분)
+  const [selectedMinutes, setSelectedMinutes] = useState(30);
+
+  // 운전자가 선택한 주차장의 최대 주차 가능 시간 제한 적용
+  const maxAllowedMins = selectedLot?.type === 'private' ? (selectedLot.maxParkingMinutes || 180) : 1440;
+
+  useEffect(() => {
+    if (selectedMinutes > maxAllowedMins) {
+      setSelectedMinutes(maxAllowedMins);
+    }
+  }, [selectedLot, maxAllowedMins]);
 
   // 추천 주차장이나 추천 기준 변경 시 자동 선택 동기화
   useEffect(() => {
@@ -496,16 +502,57 @@ export default function App() {
     const endTimeStr = formatHHMM(endTime);
     const slotText = `${startTimeStr} ~ ${endTimeStr} (${durationText})`;
 
+    // 🔥 예약을 할 때 뒤에 예약이 있을지 없을지 랜덤으로 결정 (50% 확률)
+    const hasFollowing = Math.random() < 0.5;
+
     setReservation({
       isReserved: true,
       reservedPlate: userProfile.carPlate,
       userName: userProfile.name,
       timeSlot: slotText,
-      reservedLot: selectedLot
+      reservedLot: selectedLot,
+      hasFollowingReservation: hasFollowing,
+      durationMinutes: selectedMinutes
     });
 
     const feeMsg = calculatedFee === 0 ? '회차 무료(0원)' : `${calculatedFee.toLocaleString()}원`;
     alert(`🎉 [${selectedLot.name}] 예약이 확정되었습니다!\n예약 시작시간: ${startTimeStr} ~ ${endTimeStr} (${feeMsg})\nT map 으로 길안내를 시작합니다.`);
+  };
+
+  // 🔥 예약 연장 핸들러 (뒤에 대기 예약이 없을 때만 가능)
+  const handleExtendBooking = () => {
+    if (reservation.hasFollowingReservation) {
+      alert('⚠️ 예약 종료 시점 뒤에 대기 중인 다른 예약자가 존재하여 예약을 연장할 수 없습니다.');
+      return;
+    }
+
+    const lot = reservation.reservedLot;
+    const maxMins = lot?.type === 'private' ? (lot.maxParkingMinutes || 180) : 1440;
+    const currentDuration = reservation.durationMinutes || 30;
+    const newDuration = currentDuration + 30;
+
+    if (newDuration > maxMins) {
+      alert(`⚠️ 이 주차장의 최대 주차 가능 시간(${formatMinutesText(maxMins)})을 초과하여 연장할 수 없습니다.`);
+      return;
+    }
+
+    const timeSlotParts = reservation.timeSlot.split('~');
+    const startTimePart = timeSlotParts[0].trim();
+    const [startH, startM] = startTimePart.split(':').map(Number);
+    const actualStartDateTime = new Date(reservationStartTime);
+    actualStartDateTime.setHours(startH, startM, 0, 0);
+
+    const newEndTime = new Date(actualStartDateTime.getTime() + newDuration * 60 * 1000);
+    const endTimeStr = formatHHMM(newEndTime);
+    const newSlotText = `${startTimePart} ~ ${endTimeStr} (${formatMinutesText(newDuration)})`;
+
+    setReservation({
+      ...reservation,
+      timeSlot: newSlotText,
+      durationMinutes: newDuration
+    });
+
+    alert(`🎉 예약이 30분 연장되었습니다!\n새로운 이용 구간: ${newSlotText}`);
   };
 
   const handleCancelBooking = () => {
@@ -514,7 +561,9 @@ export default function App() {
       reservedPlate: '',
       userName: '',
       timeSlot: '',
-      reservedLot: null
+      reservedLot: null,
+      hasFollowingReservation: false,
+      durationMinutes: 30
     });
   };
 
@@ -879,17 +928,37 @@ export default function App() {
                           <div className="font-bold">현재 예약 완료됨 [{reservation.reservedLot?.name}]</div>
                           <div>이용 구간: <span className="text-emerald-400 font-mono font-bold">{reservation.timeSlot}</span></div>
                           <div>차량: {reservation.reservedPlate}</div>
+                          <div className="mt-1 text-[11px] font-bold">
+                            {reservation.hasFollowingReservation ? (
+                              <span className="text-red-400">🔒 뒤에 대기 중인 예약 있음 (연장 불가)</span>
+                            ) : (
+                              <span className="text-emerald-400">✨ 뒤에 예약 없음 (연장 가능)</span>
+                            )}
+                          </div>
                         </div>
                         <span className="bg-blue-600 text-white font-bold px-2 py-1 rounded text-[10px]">
                           IoT 동기화 중
                         </span>
                       </div>
-                      <button
-                        onClick={handleCancelBooking}
-                        className="w-full py-3 bg-red-900/40 hover:bg-red-900/60 border border-red-700/50 text-red-300 font-bold rounded-xl text-xs transition-colors"
-                      >
-                        예약 취소하기
-                      </button>
+
+                      <div className="flex gap-2">
+                        <button
+                          onClick={handleExtendBooking}
+                          className={`flex-1 py-2.5 font-bold rounded-xl text-xs transition-all ${
+                            reservation.hasFollowingReservation
+                              ? 'bg-gray-800 text-gray-500 border border-gray-700 cursor-not-allowed'
+                              : 'bg-emerald-700 hover:bg-emerald-600 text-white shadow-lg shadow-emerald-700/20 cursor-pointer'
+                          }`}
+                        >
+                          ⏱️ 예약 연장하기 (+30분)
+                        </button>
+                        <button
+                          onClick={handleCancelBooking}
+                          className="py-2.5 px-4 bg-red-900/40 hover:bg-red-900/60 border border-red-700/50 text-red-300 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                        >
+                          예약 취소
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <button
