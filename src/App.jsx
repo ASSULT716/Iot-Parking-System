@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { 
   Navigation, MapPin, Clock, CreditCard, Car, Settings, 
   Phone, ShieldCheck, TrendingUp, ChevronRight, Sparkles, UserCheck, 
-  Layers, Footprints, CheckCircle2
+  Layers, Footprints, CheckCircle2, Plus, Minus
 } from 'lucide-react';
 import InteractiveMap, { DESTINATION_GEO } from './InteractiveMap';
 import IoTSimulator from './IoTSimulator';
@@ -85,7 +85,9 @@ export default function App() {
   ]);
 
   const [selectedLot, setSelectedLot] = useState(parkingLots[0]);
-  const [selectedHours, setSelectedHours] = useState(2);
+  
+  // 기존 시간 단위 -> 10분 단위 (기본 30분 설정)
+  const [selectedMinutes, setSelectedMinutes] = useState(30);
 
   const [reservation, setReservation] = useState({
     isReserved: false,
@@ -105,14 +107,34 @@ export default function App() {
 
   const [showArsModal, setShowArsModal] = useState(false);
 
+  // 💡 요금 계산 로직 (20분 이내 회차 무료, 10분 단위 계산)
+  const calculateFee = (hourlyRate, minutes) => {
+    if (minutes <= 20) return 0; // 초기 20분 이내 회차 무료
+    const ratePer10Min = hourlyRate / 6;
+    return Math.round((minutes / 10) * ratePer10Min);
+  };
+
+  // 💡 시간을 보기 쉽게 포맷팅 (예: 20분, 1시간 10분)
+  const formatMinutesText = (mins) => {
+    if (mins < 60) return `${mins}분`;
+    const hours = Math.floor(mins / 60);
+    const remainderMins = mins % 60;
+    return remainderMins === 0 ? `${hours}시간` : `${hours}시간 ${remainderMins}분`;
+  };
+
   const handleBooking = () => {
+    const calculatedFee = calculateFee(selectedLot.hourlyRate, selectedMinutes);
+    const timeText = formatMinutesText(selectedMinutes);
+
     setReservation({
       isReserved: true,
       reservedPlate: userProfile.carPlate,
       userName: userProfile.name,
-      timeSlot: `현재 ~ ${selectedHours}시간 후`
+      timeSlot: `현재 ~ ${timeText} 후`
     });
-    alert(`🎉 [${selectedLot.name}] 예약이 확정되었습니다!\n내비게이션으로 길안내를 시작합니다.`);
+
+    const feeMsg = calculatedFee === 0 ? '회차 무료(0원)' : `${calculatedFee.toLocaleString()}원`;
+    alert(`🎉 [${selectedLot.name}] 예약이 확정되었습니다!\n이용 예정 시간: ${timeText} (${feeMsg})\n내비게이션으로 길안내를 시작합니다.`);
   };
 
   const handleCancelBooking = () => {
@@ -288,7 +310,7 @@ export default function App() {
               })}
             </div>
 
-            {/* 결제 및 예약 선택 */}
+            {/* 결제 및 예약 선택 영역 */}
             <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg space-y-4">
               <div className="flex justify-between items-center border-b border-gray-700 pb-2">
                 <span className="text-xs text-gray-300 font-bold flex items-center gap-1">
@@ -296,26 +318,67 @@ export default function App() {
                 </span>
               </div>
 
-              <div className="flex gap-2">
-                {[1, 2, 3, 4, 5].map((hr) => (
+              {/* 💡 10분 단위 선택 콘트롤 조작부 */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between bg-gray-900 p-2 rounded-xl border border-gray-700">
                   <button
-                    key={hr}
-                    onClick={() => setSelectedHours(hr)}
-                    className={`flex-1 py-2 rounded-xl font-extrabold text-xs transition-all ${
-                      selectedHours === hr
-                        ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400'
-                        : 'bg-gray-900 text-gray-400 border border-gray-700 hover:text-white'
-                    }`}
+                    onClick={() => setSelectedMinutes((prev) => Math.max(10, prev - 10))}
+                    className="w-10 h-10 bg-gray-800 hover:bg-gray-700 active:bg-gray-600 text-white font-bold rounded-lg flex items-center justify-center transition-colors"
                   >
-                    {hr}시간
+                    <Minus className="w-4 h-4" />
                   </button>
-                ))}
+                  <div className="text-center">
+                    <div className="text-base font-extrabold text-white">
+                      {formatMinutesText(selectedMinutes)}
+                    </div>
+                    {selectedMinutes <= 20 ? (
+                      <span className="text-[10px] font-extrabold text-emerald-400">
+                        ✨ 20분 이내 회차 무료
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-gray-400">
+                        10분당 약 {Math.round(selectedLot.hourlyRate / 6).toLocaleString()}원
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setSelectedMinutes((prev) => prev + 10)}
+                    className="w-10 h-10 bg-gray-800 hover:bg-gray-700 active:bg-gray-600 text-white font-bold rounded-lg flex items-center justify-center transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Quick selection preset buttons */}
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {[10, 20, 30, 40, 60, 90, 120].map((min) => (
+                    <button
+                      key={min}
+                      onClick={() => setSelectedMinutes(min)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+                        selectedMinutes === min
+                          ? 'bg-blue-600 text-white shadow border border-blue-400'
+                          : 'bg-gray-900 text-gray-400 border border-gray-700 hover:text-white'
+                      }`}
+                    >
+                      {min <= 20 ? `${min}분 (무료)` : min >= 60 ? `${min / 60}시간` : `${min}분`}
+                    </button>
+                  ))}
+                </div>
               </div>
 
+              {/* 예상 요금 표시 */}
               <div className="bg-gray-900 p-3.5 rounded-xl border border-gray-700/80 flex items-center justify-between">
-                <div className="text-xs text-gray-400">예상 선결제 금액</div>
+                <div className="text-xs text-gray-400 flex items-center gap-1">
+                  <span>예상 선결제 금액</span>
+                  {selectedMinutes <= 20 && (
+                    <span className="text-[10px] bg-emerald-500/20 text-emerald-400 font-bold px-1.5 py-0.5 rounded">
+                      회차 혜택 적용
+                    </span>
+                  )}
+                </div>
                 <div className="text-lg font-black text-amber-400">
-                  {(selectedLot.hourlyRate * selectedHours).toLocaleString()} 원
+                  {calculateFee(selectedLot.hourlyRate, selectedMinutes).toLocaleString()} 원
                 </div>
               </div>
 
@@ -342,7 +405,10 @@ export default function App() {
                   onClick={handleBooking}
                   className="w-full py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black rounded-xl text-sm shadow-xl shadow-blue-600/25 transition-all flex items-center justify-center gap-2"
                 >
-                  <CreditCard className="w-4 h-4" /> {selectedHours}시간 예약 선결제 & 카카오내비 길안내
+                  <CreditCard className="w-4 h-4" />
+                  {selectedMinutes <= 20
+                    ? `${formatMinutesText(selectedMinutes)} 예약 (회차 무료) & 카카오내비`
+                    : `${formatMinutesText(selectedMinutes)} 예약 선결제 & 카카오내비`}
                 </button>
               )}
             </div>

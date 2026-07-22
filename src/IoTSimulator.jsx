@@ -7,7 +7,8 @@ export default function IoTSimulator({
 }) {
   // IoT 가상 상태
   const [isVehicleDetected, setIsVehicleDetected] = useState(false);     // 초음파 센서
-  const [isBluetoothConnected, setIsBluetoothConnected] = useState(false); // 예약자 블루투스 연동 여부
+  const [isBluetoothConnected, setIsBluetoothConnected] = useState(false); // 예약자 블루투스 현재 연동 여부
+  const [isAuthenticatedSession, setIsAuthenticatedSession] = useState(false); // 입차 후 블루투스 인증 성공 여부 (세션 유지용)
   const [isBuzzerActive, setIsBuzzerActive] = useState(false);            // 버저 울림 여부
   
   // 불법주차 타이머 & 112 신고 모달 상태
@@ -56,27 +57,38 @@ export default function IoTSimulator({
     setIsBuzzerActive(false);
   };
 
+  // 💡 [추가] 입차 중 한 번이라도 BLE 연결 성공 시 세션 유지, 출차 시 세션 초기화
+  useEffect(() => {
+    if (!isVehicleDetected) {
+      // 출차 시 인증 세션 초기화
+      setIsAuthenticatedSession(false);
+    } else if (mockReservation.isReserved && isBluetoothConnected) {
+      // 차량이 있고 BLE가 한번이라도 연결되면 인증 완료 상태로 고정
+      setIsAuthenticatedSession(true);
+    }
+  }, [isVehicleDetected, isBluetoothConnected, mockReservation.isReserved]);
+
   // 차량 감지 및 블루투스 인증 여부 상태 판별 Logic
   const getStatus = () => {
     if (!isVehicleDetected) {
       if (mockReservation.isReserved) {
         return {
           type: 'RESERVED',
-          text: `🟡 [예약 완료] ${mockReservation.reservedPlate}`,
+          text: `🟡 [예약 완료] \n${mockReservation.reservedPlate}`,
           color: 'bg-yellow-950 border-yellow-500 text-yellow-300',
           ledBg: 'bg-yellow-500/20'
         };
       }
       return {
         type: 'EMPTY',
-        text: `🟢 [예약 가능]\n외부인 주차 가능 구역 #A-102\n고객센터\n1588-0000`,
+        text: `🟢 [예약 가능]\n외부인 주차 가능 구역\n#A-102\n고객센터\n1588-0000`,
         color: 'bg-emerald-950 border-emerald-500 text-emerald-400',
         ledBg: 'bg-emerald-500/20'
       };
     }
 
-    // 입차 감지 시 블루투스 인증 확인
-    if (mockReservation.isReserved && isBluetoothConnected) {
+    // 입차 감지 시: 현재 BLE가 연결되어 있거나, 이전에 한 번이라도 인증을 마친 경우 정상 주차로 유지
+    if (mockReservation.isReserved && (isBluetoothConnected || isAuthenticatedSession)) {
       return {
         type: 'VALID',
         text: `🔵 [정상 주차] \n${mockReservation.reservedPlate} 전용`,
@@ -214,7 +226,7 @@ export default function IoTSimulator({
 
           <div className="flex justify-between items-center text-[11px] text-red-200 pt-1">
             <span>5분 경과 시 112 자동 긴급신고</span>
-            {/* 발표 시연용 Fast-Forward 버튼 */}
+            {/* 시연용 Fast-Forward 버튼 */}
             <button
               onClick={handleTrigger5MinPass}
               className="px-2 py-1 bg-red-700 hover:bg-red-600 text-white font-bold rounded flex items-center gap-1 shadow transition-colors"
@@ -244,7 +256,7 @@ export default function IoTSimulator({
           </button>
         </div>
 
-        {/* 블루투스(BLE) 연동 토글 (카메라 OCR 대용) */}
+        {/* 블루투스(BLE) 연동 토글 */}
         <div className="flex items-center justify-between pt-1">
           <span className="text-sm text-gray-300 flex items-center gap-1">
             <Bluetooth className="w-4 h-4 text-blue-400" /> 예약자 휴대폰 블루투스
@@ -261,7 +273,14 @@ export default function IoTSimulator({
 
         {/* 서버 예약 정보 확인 */}
         <div className="text-xs bg-gray-950 p-3 rounded-lg border border-gray-800 space-y-1">
-          <div className="text-gray-500 font-bold">📡 서버 동기화 예약 정보</div>
+          <div className="text-gray-500 font-bold flex justify-between items-center">
+            <span>📡 서버 동기화 예약 정보</span>
+            {isAuthenticatedSession && (
+              <span className="text-[10px] text-blue-400 bg-blue-950 px-1.5 py-0.5 rounded border border-blue-800">
+                인증 세션 유지 중
+              </span>
+            )}
+          </div>
           <div className="flex justify-between text-gray-400">
             <span>예약 차량번호:</span>
             <span className="text-white font-bold">{mockReservation.reservedPlate}</span>
