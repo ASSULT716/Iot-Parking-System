@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Navigation, MapPin, Clock, CreditCard, Car, Settings, 
   Phone, ShieldCheck, TrendingUp, ChevronRight, Sparkles, UserCheck, 
@@ -10,13 +10,55 @@ import IoTSimulator from './IoTSimulator';
 export default function App() {
   const [activeTab, setActiveTab] = useState('user'); // 'user' | 'provider' | 'iot'
 
+  // 1. 실시간 현재 시간 관리
+  const [currentTime, setCurrentTime] = useState(new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // 이동 소요 시간 (분)
+  const travelTimeMinutes = 12;
+
+  // 시간 포맷팅 헬퍼 함수
+  const formatHHMM = (date) => {
+    if (!(date instanceof Date) ||isNaN(date)) return '00:00';
+    const h = String(date.getHours()).padStart(2, '0');
+    const m = String(date.getMinutes()).padStart(2, '0');
+    return `${h}:${m}`;
+  };
+
+  const formatHHMMSS = (date) => {
+    if (!(date instanceof Date) || isNaN(date)) return '00:00:00';
+    const h = String(date.getHours()).padStart(2, '0');
+    const m = String(date.getMinutes()).padStart(2, '0');
+    const s = String(date.getSeconds()).padStart(2, '0');
+    return `${h}:${m}:${s}`;
+  };
+
+  // 2. 예상 도착시간 및 10분 단위 절상(올림) 예약 시작시간 계산
+  const getReservationStartTime = (now, travelMinutes) => {
+    const eta = new Date(now.getTime() + travelMinutes * 60 * 1000);
+    const mins = eta.getMinutes();
+    const remainder = mins % 10;
+    const addMins = remainder === 0 ? 0 : 10 - remainder;
+    
+    const startTime = new Date(eta.getTime() + addMins * 60 * 1000);
+    startTime.setSeconds(0, 0);
+    return { eta, startTime };
+  };
+
+  const { eta: etaTime, startTime: reservationStartTime } = getReservationStartTime(currentTime, travelTimeMinutes);
+  const startTimeStr = formatHHMM(reservationStartTime);
+
   const [userProfile, setUserProfile] = useState({
     name: '박훈희',
     phone: '010-1234-5678',
     carPlate: '171허 2251'
   });
 
-  // 주차장 리스트 (사설 30분 2000~3000원/시간당 3000~6000원, 공영 30분 1000~2000원/시간당 2000~3000원)
+  // 주차장 리스트
   const [parkingLots] = useState([
     {
       id: 'A-102',
@@ -157,6 +199,14 @@ export default function App() {
   ]);
 
   const [selectedLot, setSelectedLot] = useState(parkingLots[0]);
+
+  // 🔥 [버그 방지] 안전한 주차장 선택 핸들러
+  const handleSelectLot = (targetLot) => {
+    if (!targetLot || typeof targetLot !== 'object' || !targetLot.id) {
+      return; // 이벤트 객체가 넘겨온 경우 무시
+    }
+    setSelectedLot(targetLot);
+  };
   
   // 10분 단위 선택 (기본 30분)
   const [selectedMinutes, setSelectedMinutes] = useState(30);
@@ -181,15 +231,18 @@ export default function App() {
 
   const [showArsModal, setShowArsModal] = useState(false);
 
-  // 요금 계산 로직 (20분 이내 회차 무료, 최초 30분 기본요금 + 30분 초과시 10분 단위 시간당 요금 적용)
+  // 🔥 [버그 방지] 널 체크가 추가된 안전한 요금 계산 로직
   const calculateFee = (lot, minutes) => {
+    if (!lot || typeof lot !== 'object' || typeof lot.baseRate30 !== 'number') {
+      return 0;
+    }
     if (minutes <= 20) return 0;
     const baseFee = lot.baseRate30 || 2000;
     if (minutes <= 30) return baseFee;
 
     const extraMinutes = minutes - 30;
     const extraTenMins = Math.ceil(extraMinutes / 10);
-    const ratePer10Min = lot.hourlyRate / 6;
+    const ratePer10Min = (lot.hourlyRate || 3600) / 6;
 
     return baseFee + Math.round(extraTenMins * ratePer10Min);
   };
@@ -202,25 +255,35 @@ export default function App() {
     return remainderMins === 0 ? `${hours}시간` : `${hours}시간 ${remainderMins}분`;
   };
 
+  // 주차장 목록 '현재 ~ HH:MM' 문자열 변환
+  const formatSlotText = (slotStr) => {
+    if (!slotStr) return '';
+    return slotStr.replace('현재', `${startTimeStr} 부터`);
+  };
+
   const handleBooking = () => {
-    if (selectedLot.type === 'public') {
+    if (!selectedLot || selectedLot.type === 'public') {
       alert('공영주차장은 사전 예약을 지원하지 않습니다. 현장 선착순으로 이용해주세요.');
       return;
     }
 
     const calculatedFee = calculateFee(selectedLot, selectedMinutes);
-    const timeText = formatMinutesText(selectedMinutes);
+    const durationText = formatMinutesText(selectedMinutes);
+
+    const endTime = new Date(reservationStartTime.getTime() + selectedMinutes * 60 * 1000);
+    const endTimeStr = formatHHMM(endTime);
+    const slotText = `${startTimeStr} ~ ${endTimeStr} (${durationText})`;
 
     setReservation({
       isReserved: true,
       reservedPlate: userProfile.carPlate,
       userName: userProfile.name,
-      timeSlot: `현재 ~ ${timeText} 후`,
+      timeSlot: slotText,
       reservedLot: selectedLot
     });
 
     const feeMsg = calculatedFee === 0 ? '회차 무료(0원)' : `${calculatedFee.toLocaleString()}원`;
-    alert(`🎉 [${selectedLot.name}] 예약이 확정되었습니다!\n이용 예정 시간: ${timeText} (${feeMsg})\nT map 으로 길안내를 시작합니다.`);
+    alert(`🎉 [${selectedLot.name}] 예약이 확정되었습니다!\n예약 시작시간: ${startTimeStr} ~ ${endTimeStr} (${feeMsg})\nT map 으로 길안내를 시작합니다.`);
   };
 
   const handleCancelBooking = () => {
@@ -233,10 +296,9 @@ export default function App() {
     });
   };
 
-  // 현장 IoT 단말기에 전달할 주차장 정보 동적 계산
   const currentIotTarget = reservation.isReserved && reservation.reservedLot 
     ? reservation.reservedLot 
-    : selectedLot;
+    : (selectedLot || parkingLots[0]);
 
   return (
     <div className="min-h-screen bg-gray-900 text-gray-100 font-sans pb-12">
@@ -280,13 +342,18 @@ export default function App() {
         {activeTab === 'user' && (
           <div className="space-y-4">
             
-            {/* 프로필 카드 */}
+            {/* 프로필 카드 및 현재시간 */}
             <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg">
               <div className="flex justify-between items-center mb-2">
                 <span className="text-xs text-gray-400 font-bold uppercase tracking-wider">내 프로필 & 차량번호</span>
-                <span className="text-xs bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded-full border border-blue-500/30">
-                  본인 인증 완료
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs bg-gray-900 text-gray-300 font-mono px-2 py-0.5 rounded-md border border-gray-700 flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-blue-400" /> {formatHHMMSS(currentTime)}
+                  </span>
+                  <span className="text-xs bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded-full border border-blue-500/30">
+                    인증 완료
+                  </span>
+                </div>
               </div>
               <div className="flex items-center justify-between">
                 <div>
@@ -305,9 +372,9 @@ export default function App() {
               </div>
             </div>
 
-            {/* 목적지 정보 */}
-            <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg">
-              <div className="flex items-center justify-between mb-1.5">
+            {/* 목적지 정보 및 이동/도착 예정 시간 계산 카드 */}
+            <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg space-y-2">
+              <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs text-blue-400 font-bold">
                   <Navigation className="w-4 h-4" /> 목적지 기반 주차장 자동 추천
                 </div>
@@ -315,9 +382,29 @@ export default function App() {
                   도착 시점 100% 매칭
                 </span>
               </div>
+              
               <div className="text-base font-extrabold text-white">📍 우진해장국 (제주 제주시 북성로 13)</div>
-              <div className="text-xs text-gray-400 mt-1 flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-red-400" /> 현재 위치에서 차량 이동: <span className="text-amber-400 font-bold">약 12분 소요</span>
+              
+              <div className="pt-2 border-t border-gray-700/50 text-xs space-y-1.5">
+                <div className="flex items-center justify-between text-gray-300">
+                  <span className="flex items-center gap-1 text-gray-400">
+                    <MapPin className="w-3.5 h-3.5 text-red-400" /> 차량 이동 소요시간:
+                  </span>
+                  <span className="text-amber-400 font-bold">약 {travelTimeMinutes}분 소요</span>
+                </div>
+                <div className="flex items-center justify-between bg-gray-900/90 p-2.5 rounded-xl border border-gray-700">
+                  <span className="text-gray-400">예상 도착 시간 (ETA):</span>
+                  <span className="font-mono text-gray-200 font-bold">{formatHHMM(etaTime)}</span>
+                </div>
+                <div className="flex items-center justify-between bg-blue-950/60 p-2.5 rounded-xl border border-blue-500/40">
+                  <span className="text-blue-300 font-bold flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5 text-blue-400" /> 예약 시작 시간:
+                  </span>
+                  <span className="font-mono text-emerald-400 font-extrabold text-sm">{startTimeStr} 부터</span>
+                </div>
+                <p className="text-[11px] text-gray-500 text-right">
+                  * 예상 도착시간인 {startTimeStr}부터 예약이 시작됩니다.
+                </p>
               </div>
             </div>
 
@@ -325,7 +412,7 @@ export default function App() {
             <InteractiveMap
               parkingLots={parkingLots}
               selectedLot={selectedLot}
-              onSelectLot={setSelectedLot}
+              onSelectLot={handleSelectLot}
             />
 
             {/* 주차장 리스트 */}
@@ -336,11 +423,11 @@ export default function App() {
               </div>
 
               {parkingLots.map((lot) => {
-                const isSelected = selectedLot.id === lot.id;
+                const isSelected = selectedLot?.id === lot.id;
                 return (
                   <div
                     key={lot.id}
-                    onClick={() => setSelectedLot(lot)}
+                    onClick={() => handleSelectLot(lot)}
                     className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-blue-950/70 border-blue-500 shadow-xl ring-1 ring-blue-500/50'
@@ -364,10 +451,10 @@ export default function App() {
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-black text-amber-400">
-                          최초 30분 {lot.baseRate30.toLocaleString()}원
+                          최초 30분 {(lot.baseRate30 || 0).toLocaleString()}원
                         </div>
                         <div className="text-[10px] text-gray-400">
-                          시간당 {lot.hourlyRate.toLocaleString()}원
+                          시간당 {(lot.hourlyRate || 0).toLocaleString()}원
                         </div>
                       </div>
                     </div>
@@ -392,10 +479,12 @@ export default function App() {
 
                       <div className="bg-gray-900/80 p-2 rounded-xl border border-gray-800">
                         <div className="text-[10px] text-gray-400">
-                          {lot.type === 'private' ? '현재 예약가능 시간' : '운영 방식'}
+                          {lot.type === 'private' ? '도착시점 가능 시간' : '운영 방식'}
                         </div>
                         <div className="font-bold text-blue-300 text-[11px] truncate">
-                          {lot.availableTimeSlots[0]}
+                          {lot.type === 'private' 
+                            ? formatSlotText(lot.availableTimeSlots[0]) 
+                            : lot.availableTimeSlots[0]}
                         </div>
                       </div>
                     </div>
@@ -408,12 +497,12 @@ export default function App() {
             <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg space-y-4">
               <div className="flex justify-between items-center border-b border-gray-700 pb-2">
                 <span className="text-xs text-gray-300 font-bold flex items-center gap-1">
-                  <Clock className="w-4 h-4 text-amber-400" /> 선택된 곳: <span className="text-white">{selectedLot.name}</span>
+                  <Clock className="w-4 h-4 text-amber-400" /> 선택된 곳: <span className="text-white">{selectedLot?.name || '주차장을 선택해 주세요'}</span>
                 </span>
               </div>
 
-              {/* 공영 주차장인 경우: 예약 불가 안내 */}
-              {selectedLot.type === 'public' ? (
+              {/* 공영 주차장인 경우 */}
+              {selectedLot?.type === 'public' ? (
                 <div className="p-4 bg-gray-900/90 rounded-xl border border-amber-500/40 space-y-3 text-center">
                   <div className="text-xs font-bold text-amber-400 flex items-center justify-center gap-1.5">
                     <AlertTriangle className="w-4 h-4" /> 지자체 공영주차장 이용 안내
@@ -430,7 +519,7 @@ export default function App() {
                   </button>
                 </div>
               ) : (
-                /* 사설 공유 주차장인 경우: 예약 및 시간 설정 가능 */
+                /* 사설 공유 주차장인 경우 */
                 <>
                   <div className="space-y-2">
                     <div className="flex items-center justify-between bg-gray-900 p-2 rounded-xl border border-gray-700">
@@ -442,7 +531,7 @@ export default function App() {
                       </button>
                       <div className="text-center">
                         <div className="text-base font-extrabold text-white">
-                          {formatMinutesText(selectedMinutes)}
+                          {formatMinutesText(selectedMinutes)} 이용
                         </div>
                         {selectedMinutes <= 20 ? (
                           <span className="text-[10px] font-extrabold text-emerald-400">
@@ -450,11 +539,11 @@ export default function App() {
                           </span>
                         ) : selectedMinutes <= 30 ? (
                           <span className="text-[10px] text-amber-300 font-bold">
-                            최초 30분 기본 요금 ({selectedLot.baseRate30.toLocaleString()}원)
+                            최초 30분 기본 요금 ({(selectedLot?.baseRate30 || 2000).toLocaleString()}원)
                           </span>
                         ) : (
                           <span className="text-[10px] text-gray-400">
-                            30분 초과 10분당 약 {Math.round(selectedLot.hourlyRate / 6).toLocaleString()}원
+                            30분 초과 10분당 약 {Math.round((selectedLot?.hourlyRate || 3600) / 6).toLocaleString()}원
                           </span>
                         )}
                       </div>
@@ -485,7 +574,7 @@ export default function App() {
 
                   <div className="bg-gray-900 p-3.5 rounded-xl border border-gray-700/80 flex items-center justify-between">
                     <div className="text-xs text-gray-400 flex items-center gap-1">
-                      <span>예상 선결제 금액</span>
+                      <span>예상 결제 금액</span>
                       {selectedMinutes <= 20 && (
                         <span className="text-[10px] bg-emerald-500/20 text-emerald-400 font-bold px-1.5 py-0.5 rounded">
                           회차 혜택 적용
@@ -502,6 +591,7 @@ export default function App() {
                       <div className="p-3 bg-blue-950/80 border border-blue-500/50 rounded-xl text-xs text-blue-200 flex items-center justify-between">
                         <div>
                           <div className="font-bold">현재 예약 완료됨 [{reservation.reservedLot?.name}]</div>
+                          <div>이용 구간: <span className="text-emerald-400 font-mono font-bold">{reservation.timeSlot}</span></div>
                           <div>차량: {reservation.reservedPlate}</div>
                         </div>
                         <span className="bg-blue-600 text-white font-bold px-2 py-1 rounded text-[10px]">
@@ -522,8 +612,8 @@ export default function App() {
                     >
                       <CreditCard className="w-4 h-4" />
                       {selectedMinutes <= 20
-                        ? `${formatMinutesText(selectedMinutes)} 예약 (회차 무료) & T map`
-                        : `${formatMinutesText(selectedMinutes)} 예약 선결제 & T map`}
+                        ? `${startTimeStr} 부터 ${formatMinutesText(selectedMinutes)} 예약 (회차 무료) & T map`
+                        : `${startTimeStr} 부터 ${formatMinutesText(selectedMinutes)} 예약 결제 & T map`}
                     </button>
                   )}
                 </>
@@ -625,13 +715,13 @@ export default function App() {
         {activeTab === 'iot' && (
           <div className="space-y-3">
             <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-xl text-xs text-emerald-300 flex items-center justify-between">
-              <span>연동 현장: <strong className="text-white">{currentIotTarget.name}</strong></span>
+              <span>연동 현장: <strong className="text-white">{currentIotTarget?.name}</strong></span>
               <span className="font-bold text-emerald-400">ON-LINE</span>
             </div>
             
             <IoTSimulator 
               reservationData={reservation} 
-              parkingAddress={`${currentIotTarget.name} (${currentIotTarget.address})`}
+              parkingAddress={`${currentIotTarget?.name} (${currentIotTarget?.address})`}
             />
           </div>
         )}
@@ -641,14 +731,14 @@ export default function App() {
       {showArsModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-gray-900 border border-gray-700 rounded-3xl p-6 max-w-xs w-full text-center space-y-4 shadow-2xl">
-            {selectedLot.type === 'public' ? (
+            {selectedLot?.type === 'public' ? (
               <>
                 <div className="w-12 h-12 bg-amber-500/20 text-amber-400 rounded-2xl flex items-center justify-center mx-auto">
                   <AlertTriangle className="w-6 h-6" />
                 </div>
                 <div>
                   <div className="text-xs text-amber-400 font-bold mb-1">공영주차장 이용 안내</div>
-                  <div className="text-sm font-black text-white">{selectedLot.name}</div>
+                  <div className="text-sm font-black text-white">{selectedLot?.name}</div>
                   <div className="text-xs text-gray-300 mt-3 leading-relaxed">
                     공영주차장은 현장 선착순 입차로 운영되며 <br />
                     <span className="text-amber-400 font-bold">ARS 사전 예약을 지원하지 않습니다.</span><br />
@@ -666,7 +756,7 @@ export default function App() {
                   <div className="text-lg font-black text-white">1588-0000</div>
                   <div className="text-xs text-gray-400 mt-2">
                     단말기 표지판에 적힌 <br />
-                    <span className="text-amber-400 font-bold">주차면 ID: {selectedLot.id}</span> 번을 누르시면 <br />
+                    <span className="text-amber-400 font-bold">주차면 ID: {selectedLot?.id}</span> 번을 누르시면 <br />
                     전화 통화로 간편 결제 및 예약이 완료됩니다.
                   </div>
                 </div>
