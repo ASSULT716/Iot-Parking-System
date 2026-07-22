@@ -135,7 +135,7 @@ export default function App() {
     }
   };
 
-  // 주차장 리스트 (사설 주차장에 maxParkingMinutes 포함)[cite: 3]
+  // 주차장 리스트
   const [parkingLots, setParkingLots] = useState([
     {
       id: 'A-102',
@@ -278,7 +278,7 @@ export default function App() {
     }
   ]);
 
-  // 제공자 설정(요금, 최대 주차시간, 운영시간)을 #A-102에 실시간 연동
+  // 제공자 설정 실시간 연동
   useEffect(() => {
     setParkingLots(prevLots =>
       prevLots.map(lot =>
@@ -340,7 +340,20 @@ export default function App() {
     }
   };
 
-  // 사용자가 선택한 추천 기준에 따른 최적 주차장 선정
+  // 시간 문자열을 분으로 변환하는 헬퍼
+  const timeToMins = (timeStr) => {
+    if (!timeStr) return 0;
+    const [h, m] = timeStr.split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+
+  const minsToTime = (totalMins) => {
+    const h = Math.floor(totalMins / 60) % 24;
+    const m = totalMins % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+
+  // 🔥 추천 기준별 우선순위 정렬 로직 적용
   const recommendedLotId = (() => {
     const validLots = parkingLots.map(lot => {
       const details = getLotReservationDetails(lot);
@@ -349,27 +362,46 @@ export default function App() {
 
     if (validLots.length === 0) return parkingLots[0].id;
 
+    const targetBaseMins = timeToMins(baseStartTimeStr);
+
     validLots.sort((a, b) => {
-      const distA = parseInt(a.lot.distance) || 0;
-      const distB = parseInt(b.lot.distance) || 0;
-      const priceA = a.lot.hourlyRate || 3000;
-      const priceB = b.lot.hourlyRate || 3000;
+      const lotA = a.lot;
+      const lotB = b.lot;
+
+      const distA = parseInt(lotA.distance) || 0;
+      const distB = parseInt(lotB.distance) || 0;
+      const priceA = lotA.hourlyRate || 3000;
+      const priceB = lotB.hourlyRate || 3000;
+      const spotsA = lotA.availableSpots || 0;
+      const spotsB = lotB.availableSpots || 0;
+
+      const timeMinsA = lotA.type === 'public' ? targetBaseMins : timeToMins(a.details.effectiveStartTimeStr);
+      const timeMinsB = lotB.type === 'public' ? targetBaseMins : timeToMins(b.details.effectiveStartTimeStr);
+      const timeDiffA = Math.abs(timeMinsA - targetBaseMins);
+      const timeDiffB = Math.abs(timeMinsB - targetBaseMins);
+
+      // 공영주차장 잔여 대수 가산점 (잔여 대수가 많을수록 우선 순위 높음 -> 음수 보정)
+      const publicSpotBonusA = lotA.type === 'public' ? -spotsA * 10 : 0;
+      const publicSpotBonusB = lotB.type === 'public' ? -spotsB * 10 : 0;
 
       if (recommendCriterion === 'distance') {
-        return distA - distB;
+        // 거리우선: 거리 > 시간 > 요금 > 남은 주차대수(공영만)
+        if (distA !== distB) return distA - distB;
+        if (timeDiffA !== timeDiffB) return timeDiffA - timeDiffB;
+        if (priceA !== priceB) return priceA - priceB;
+        return publicSpotBonusA - publicSpotBonusB;
       } else if (recommendCriterion === 'price') {
-        return priceA - priceB;
+        // 가격우선: 가격 > 시간 > 거리 > 남은 주차대수(공영만)
+        if (priceA !== priceB) return priceA - priceB;
+        if (timeDiffA !== timeDiffB) return timeDiffA - timeDiffB;
+        if (distA !== distB) return distA - distB;
+        return publicSpotBonusA - publicSpotBonusB;
       } else {
-        const maxDist = 500;
-        const maxPrice = 6000;
-        const normDistA = distA / maxDist;
-        const normDistB = distB / maxDist;
-        const normPriceA = priceA / maxPrice;
-        const normPriceB = priceB / maxPrice;
-
-        const scoreA = normDistA * 0.6 + normPriceA * 0.4;
-        const scoreB = normDistB * 0.6 + normPriceB * 0.4;
-        return scoreA - scoreB;
+        // 종합추천: 시간 > 거리 > 요금 > 남은 주차대수(공영만)
+        if (timeDiffA !== timeDiffB) return timeDiffA - timeDiffB;
+        if (distA !== distB) return distA - distB;
+        if (priceA !== priceB) return priceA - priceB;
+        return publicSpotBonusA - publicSpotBonusB;
       }
     });
 
@@ -485,19 +517,6 @@ export default function App() {
     ? reservation.reservedLot 
     : (selectedLot?.type === 'private' ? selectedLot : validPrivateLot);
 
-  // ⏱️ 시간을 분으로 변환 및 그 반대 변환 헬퍼 (슬라이더용)
-  const timeToMins = (timeStr) => {
-    if (!timeStr) return 0;
-    const [h, m] = timeStr.split(':').map(Number);
-    return (h || 0) * 60 + (m || 0);
-  };
-
-  const minsToTime = (totalMins) => {
-    const h = Math.floor(totalMins / 60) % 24;
-    const m = totalMins % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  };
-
   const [currentOpenStr, currentCloseStr] = parkingLotConfig.operatingHours.split('~').map(s => s.trim());
   const providerOpenMins = timeToMins(currentOpenStr || '08:00');
   const providerCloseMins = timeToMins(currentCloseStr || '22:00');
@@ -518,7 +537,7 @@ export default function App() {
                 activeTab === 'user' ? 'bg-blue-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              🚗 운전자
+              운전자 🚗
             </button>
             <button
               onClick={() => setActiveTab('provider')}
@@ -526,7 +545,7 @@ export default function App() {
                 activeTab === 'provider' ? 'bg-indigo-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              🏠 제공자
+              제공자 🏠
             </button>
             <button
               onClick={() => setActiveTab('iot')}
@@ -534,7 +553,7 @@ export default function App() {
                 activeTab === 'iot' ? 'bg-emerald-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              📟 현장 IoT
+              현장 IoT 📟
             </button>
           </div>
         </div>
@@ -622,13 +641,13 @@ export default function App() {
                 <span className="text-gray-500 text-[11px]">최적 추천 자동 선택됨</span>
               </div>
 
-              {/* 추천 기준 선택 탭 UI */}
-              <div className="bg-gray-800/90 p-2 rounded-xl border border-gray-700 flex items-center justify-between text-xs">
-                <span className="text-gray-400 font-bold ml-1">추천 가중치:</span>
-                <div className="flex gap-1">
+              {/* 추천 기준 선택 탭 UI (예약시간순 삭제됨) */}
+              <div className="bg-gray-800/90 p-2 rounded-xl border border-gray-700 flex items-center justify-between text-xs overflow-x-auto">
+                <span className="text-gray-400 font-bold ml-1 shrink-0">추천 기준:</span>
+                <div className="flex gap-1 shrink-0">
                   <button
                     onClick={() => setRecommendCriterion('distance')}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                    className={`px-3 py-1 rounded-lg font-bold transition-all ${
                       recommendCriterion === 'distance' 
                         ? 'bg-blue-600 text-white shadow' 
                         : 'bg-gray-900 text-gray-400 hover:text-white'
@@ -638,7 +657,7 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => setRecommendCriterion('price')}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                    className={`px-3 py-1 rounded-lg font-bold transition-all ${
                       recommendCriterion === 'price' 
                         ? 'bg-blue-600 text-white shadow' 
                         : 'bg-gray-900 text-gray-400 hover:text-white'
@@ -648,13 +667,13 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => setRecommendCriterion('comprehensive')}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                    className={`px-3 py-1 rounded-lg font-bold transition-all ${
                       recommendCriterion === 'comprehensive' 
                         ? 'bg-blue-600 text-white shadow' 
                         : 'bg-gray-900 text-gray-400 hover:text-white'
                     }`}
                   >
-                    종합 추천 (거리 우대)
+                    종합 추천
                   </button>
                 </div>
               </div>
@@ -752,8 +771,9 @@ export default function App() {
                     <AlertTriangle className="w-4 h-4" /> 지자체 공영주차장 이용 안내
                   </div>
                   <div className="text-xs text-gray-300 leading-relaxed">
-                    공영주차장은 사전 예약이 불가능하며, <br />
-                    <span className="text-emerald-400 font-bold">현장 입차 순(선착순)</span>으로 운영됩니다.
+                    공영주차장은 현장 선착순 입차로 운영되며 <br />
+                    <span className="text-emerald-400 font-bold">ARS 사전 예약을 지원하지 않습니다.</span><br />
+                    현장에 도착하신 순서대로 입차해주시기 바랍니다.
                   </div>
                   <button
                     onClick={() => alert(`🧭 [${selectedLot.name}] T map 경로 안내를 시작합니다. 지도를 참고하여 현장 선착순으로 입차해 주세요.`)}
@@ -944,7 +964,7 @@ export default function App() {
                 <Settings className="w-4 h-4 text-indigo-400" /> 주차 요금 및 운영 조건 설정
               </div>
 
-              {/* 🔥 시간당 기본 요금 슬라이더 다이얼 (2,000원 ~ 6,000원, 500원 단위) */}
+              {/* 시간당 기본 요금 슬라이더 다이얼 (2,000원 ~ 6,000원, 500원 단위) */}
               <div className="space-y-3 bg-gray-900 p-3.5 rounded-xl border border-gray-700">
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-gray-300 font-bold">시간당 기본 요금 (2,000원 ~ 6,000원)</span>
@@ -952,9 +972,9 @@ export default function App() {
                 </div>
                 <input
                   type="range"
-                  min="1000"
+                  min="2000"
                   max="6000"
-                  step="100"
+                  step="500"
                   value={parkingLotConfig.hourlyRate}
                   onChange={(e) => {
                     setParkingLotConfig({ ...parkingLotConfig, hourlyRate: Number(e.target.value) });
