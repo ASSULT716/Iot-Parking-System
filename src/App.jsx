@@ -68,9 +68,9 @@ export default function App() {
   const [parkingLotConfig, setParkingLotConfig] = useState({
     name: '제주시 서사로 주택가 공유주차면 #A-102',
     address: '제주특별자치도 제주시 서사로 9',
-    hourlyRate: 3600,
-    maxDailyRate: 15000,
-    operatingHours: '08:00 ~ 22:00', // 제공자 설정 유휴 시간
+    hourlyRate: 3600, // 2000원 ~ 6000원 제한
+    maxParkingMinutes: 180, // 최소 60분(1시간) ~ 최대 300분(5시간), 10분 단위
+    operatingHours: '08:00 ~ 22:00',
     todayEarnings: 16000
   });
 
@@ -83,7 +83,7 @@ export default function App() {
     reservedLot: null
   });
 
-  // 🔥 제공자가 운영 시간 변경 시 기존 예약과 충돌하는지 검사하는 로직
+  // 제공자가 운영 시간 변경 시 기존 예약과 충돌하는지 검사하는 로직
   const handleProviderHoursChange = (newHours) => {
     if (reservation.isReserved && reservation.reservedLot?.id === 'A-102') {
       try {
@@ -135,8 +135,8 @@ export default function App() {
     }
   };
 
-  // 🔥 우진해장국 실제 위치(제주특별자치도 제주시 서사로 11) 주변 주차장 리스트로 전면 수정
-  const [parkingLots] = useState([
+  // 주차장 리스트 (사설 주차장에 maxParkingMinutes 포함)[cite: 3]
+  const [parkingLots, setParkingLots] = useState([
     {
       id: 'A-102',
       name: '제주시 서사로 주택가 공유주차면 #A-102',
@@ -149,6 +149,7 @@ export default function App() {
       availableSpots: 1,
       baseRate30: 2000,
       hourlyRate: 3600,
+      maxParkingMinutes: 180,
       operatingHours: '08:00 ~ 22:00',
       availableTimeSlots: ['현재 ~ 16:00', '16:00 ~ 18:00', '18:00 ~ 20:00'],
       lat: 33.51165,
@@ -166,6 +167,7 @@ export default function App() {
       availableSpots: 2,
       baseRate30: 2500,
       hourlyRate: 4200,
+      maxParkingMinutes: 240,
       operatingHours: '09:00 ~ 18:00',
       availableTimeSlots: ['현재 ~ 15:00', '15:00 ~ 19:00'],
       lat: 33.51230,
@@ -183,6 +185,7 @@ export default function App() {
       availableSpots: 1,
       baseRate30: 3000,
       hourlyRate: 5400,
+      maxParkingMinutes: 120,
       operatingHours: '07:00 ~ 20:00',
       availableTimeSlots: ['현재 ~ 18:00', '18:00 ~ 22:00'],
       lat: 33.51090,
@@ -200,6 +203,7 @@ export default function App() {
       availableSpots: 1,
       baseRate30: 2200,
       hourlyRate: 4800,
+      maxParkingMinutes: 300,
       operatingHours: '10:00 ~ 23:00',
       availableTimeSlots: ['현재 ~ 14:30', '15:00 ~ 21:00'],
       lat: 33.51410,
@@ -217,6 +221,7 @@ export default function App() {
       availableSpots: 1,
       baseRate30: 2000,
       hourlyRate: 3800,
+      maxParkingMinutes: 180,
       operatingHours: '08:00 ~ 21:00',
       availableTimeSlots: ['현재 ~ 17:00', '17:00 ~ 21:00'],
       lat: 33.51380,
@@ -272,6 +277,36 @@ export default function App() {
       lng: 126.52210
     }
   ]);
+
+  // 제공자 설정(요금, 최대 주차시간, 운영시간)을 #A-102에 실시간 연동
+  useEffect(() => {
+    setParkingLots(prevLots =>
+      prevLots.map(lot =>
+        lot.id === 'A-102' 
+          ? { 
+              ...lot, 
+              operatingHours: parkingLotConfig.operatingHours,
+              hourlyRate: parkingLotConfig.hourlyRate,
+              maxParkingMinutes: parkingLotConfig.maxParkingMinutes
+            } 
+          : lot
+      )
+    );
+  }, [parkingLotConfig.operatingHours, parkingLotConfig.hourlyRate, parkingLotConfig.maxParkingMinutes]);
+
+  const [selectedLot, setSelectedLot] = useState(parkingLots[0]);
+  
+  // 10분 단위 선택 (기본 30분)
+  const [selectedMinutes, setSelectedMinutes] = useState(30);
+
+  // 운전자가 선택한 주차장의 최대 주차 가능 시간 제한 적용
+  const maxAllowedMins = selectedLot?.type === 'private' ? (selectedLot.maxParkingMinutes || 180) : 1440;
+
+  useEffect(() => {
+    if (selectedMinutes > maxAllowedMins) {
+      setSelectedMinutes(maxAllowedMins);
+    }
+  }, [selectedLot, maxAllowedMins]);
 
   // 주차장별 개별 유효성 및 예약 시작 시간 산출
   const getLotReservationDetails = (lot) => {
@@ -341,18 +376,13 @@ export default function App() {
     return validLots[0].lot.id;
   })();
 
-  const [selectedLot, setSelectedLot] = useState(() => {
-    const initialRec = parkingLots.find(lot => lot.id === recommendedLotId);
-    return initialRec || parkingLots[0];
-  });
-
   // 추천 주차장이나 추천 기준 변경 시 자동 선택 동기화
   useEffect(() => {
     const targetLot = parkingLots.find(lot => lot.id === recommendedLotId);
     if (targetLot) {
       setSelectedLot(targetLot);
     }
-  }, [recommendCriterion, recommendedLotId]);
+  }, [recommendCriterion, recommendedLotId, parkingLots]);
 
   // 안전한 주차장 선택 핸들러
   const handleSelectLot = (targetLot) => {
@@ -361,9 +391,6 @@ export default function App() {
     }
     setSelectedLot(targetLot);
   };
-  
-  // 10분 단위 선택 (기본 30분)
-  const [selectedMinutes, setSelectedMinutes] = useState(30);
 
   const [showArsModal, setShowArsModal] = useState(false);
 
@@ -415,6 +442,11 @@ export default function App() {
       return;
     }
 
+    if (selectedMinutes > maxAllowedMins) {
+      alert(`이 주차장의 최대 주차 가능 시간은 ${formatMinutesText(maxAllowedMins)}입니다.`);
+      return;
+    }
+
     const calculatedFee = calculateFee(selectedLot, selectedMinutes);
     const durationText = formatMinutesText(selectedMinutes);
 
@@ -452,6 +484,23 @@ export default function App() {
   const currentIotTarget = reservation.isReserved && reservation.reservedLot 
     ? reservation.reservedLot 
     : (selectedLot?.type === 'private' ? selectedLot : validPrivateLot);
+
+  // ⏱️ 시간을 분으로 변환 및 그 반대 변환 헬퍼 (슬라이더용)
+  const timeToMins = (timeStr) => {
+    if (!timeStr) return 0;
+    const [h, m] = timeStr.split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+
+  const minsToTime = (totalMins) => {
+    const h = Math.floor(totalMins / 60) % 24;
+    const m = totalMins % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+
+  const [currentOpenStr, currentCloseStr] = parkingLotConfig.operatingHours.split('~').map(s => s.trim());
+  const providerOpenMins = timeToMins(currentOpenStr || '08:00');
+  const providerCloseMins = timeToMins(currentCloseStr || '22:00');
 
   return (
     <div className="min-h-screen bg-gray-900 text-gray-100 font-sans pb-12">
@@ -525,14 +574,14 @@ export default function App() {
               </div>
             </div>
 
-            {/* 🔥 목적지 주소를 실제 우진해장국 위치(제주 제주시 서사로 11)로 반영 */}
+            {/* 목적지 정보 및 이동/도착 예정 시간 계산 카드 */}
             <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs text-blue-400 font-bold">
                   <Navigation className="w-4 h-4" /> 목적지 기반 주차장 자동 추천
                 </div>
                 <span className="text-xs bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-bold">
-                  실제 위치 연동됨
+                  실시간 연동됨
                 </span>
               </div>
               
@@ -703,9 +752,8 @@ export default function App() {
                     <AlertTriangle className="w-4 h-4" /> 지자체 공영주차장 이용 안내
                   </div>
                   <div className="text-xs text-gray-300 leading-relaxed">
-                    공영주차장은 현장 선착순 입차로 운영되며 <br />
-                    <span className="text-emerald-400 font-bold">ARS 사전 예약을 지원하지 않습니다.</span><br />
-                    현장에 도착하신 순서대로 입차해주시기 바랍니다.
+                    공영주차장은 사전 예약이 불가능하며, <br />
+                    <span className="text-emerald-400 font-bold">현장 입차 순(선착순)</span>으로 운영됩니다.
                   </div>
                   <button
                     onClick={() => alert(`🧭 [${selectedLot.name}] T map 경로 안내를 시작합니다. 지도를 참고하여 현장 선착순으로 입차해 주세요.`)}
@@ -755,9 +803,12 @@ export default function App() {
                             30분 초과 10분당 약 {Math.round((selectedLot?.hourlyRate || 3600) / 6).toLocaleString()}원
                           </span>
                         )}
+                        <div className="text-[10px] text-indigo-300 mt-0.5">
+                          (이 주차장 최대 예약 가능: {formatMinutesText(maxAllowedMins)})
+                        </div>
                       </div>
                       <button
-                        onClick={() => setSelectedMinutes((prev) => prev + 10)}
+                        onClick={() => setSelectedMinutes((prev) => Math.min(maxAllowedMins, prev + 10))}
                         className="w-10 h-10 bg-gray-800 hover:bg-gray-700 active:bg-gray-600 text-white font-bold rounded-lg flex items-center justify-center transition-colors"
                       >
                         <Plus className="w-4 h-4" />
@@ -765,7 +816,7 @@ export default function App() {
                     </div>
 
                     <div className="flex gap-1.5 overflow-x-auto pb-1">
-                      {[10, 20, 30, 40, 60, 90, 120].map((min) => (
+                      {[10, 20, 30, 40, 60, 90, 120, 180, 240, 300].filter(min => min <= maxAllowedMins).map((min) => (
                         <button
                           key={min}
                           onClick={() => setSelectedMinutes(min)}
@@ -816,10 +867,10 @@ export default function App() {
                     </div>
                   ) : (
                     <button
-                      disabled={!selectedLotDetails.isValid}
+                      disabled={!selectedLotDetails.isValid || selectedMinutes > maxAllowedMins}
                       onClick={handleBooking}
                       className={`w-full py-3.5 font-black rounded-xl text-sm shadow-xl transition-all flex items-center justify-center gap-2 ${
-                        selectedLotDetails.isValid 
+                        selectedLotDetails.isValid && selectedMinutes <= maxAllowedMins
                           ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-blue-600/25 cursor-pointer' 
                           : 'bg-gray-800 text-gray-500 border border-gray-700 cursor-not-allowed shadow-none'
                       }`}
@@ -893,36 +944,96 @@ export default function App() {
                 <Settings className="w-4 h-4 text-indigo-400" /> 주차 요금 및 운영 조건 설정
               </div>
 
-              <div>
-                <label className="text-xs text-gray-400 block mb-1">시간당 기본 요금 (원)</label>
+              {/* 🔥 시간당 기본 요금 슬라이더 다이얼 (2,000원 ~ 6,000원, 500원 단위) */}
+              <div className="space-y-3 bg-gray-900 p-3.5 rounded-xl border border-gray-700">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-gray-300 font-bold">시간당 기본 요금 (2,000원 ~ 6,000원)</span>
+                  <span className="font-mono text-indigo-400 font-extrabold">{parkingLotConfig.hourlyRate.toLocaleString()} 원</span>
+                </div>
                 <input
-                  type="number"
-                  step="500"
+                  type="range"
+                  min="1000"
+                  max="6000"
+                  step="100"
                   value={parkingLotConfig.hourlyRate}
-                  onChange={(e) => setParkingLotConfig({ ...parkingLotConfig, hourlyRate: Number(e.target.value) })}
-                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-indigo-500"
+                  onChange={(e) => {
+                    setParkingLotConfig({ ...parkingLotConfig, hourlyRate: Number(e.target.value) });
+                  }}
+                  className="w-full accent-indigo-500 cursor-pointer"
                 />
               </div>
 
-              <div>
-                <label className="text-xs text-gray-400 block mb-1">일 최대 금액 제한 (원)</label>
+              {/* 일 최대 주차가능 시간 (최소 1시간(60분) ~ 최대 5시간(300분), 10분 단위 슬라이더) */}
+              <div className="space-y-3 bg-gray-900 p-3.5 rounded-xl border border-gray-700">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-gray-300 font-bold">일 최대 주차가능 시간 (1시간 ~ 5시간)</span>
+                  <span className="font-mono text-indigo-400 font-extrabold">
+                    {Math.floor(parkingLotConfig.maxParkingMinutes / 60)}시간 {parkingLotConfig.maxParkingMinutes % 60 > 0 ? `${parkingLotConfig.maxParkingMinutes % 60}분` : ''}
+                  </span>
+                </div>
                 <input
-                  type="number"
-                  step="1000"
-                  value={parkingLotConfig.maxDailyRate}
-                  onChange={(e) => setParkingLotConfig({ ...parkingLotConfig, maxDailyRate: Number(e.target.value) })}
-                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-indigo-500"
+                  type="range"
+                  min="60"
+                  max="300"
+                  step="10"
+                  value={parkingLotConfig.maxParkingMinutes}
+                  onChange={(e) => {
+                    setParkingLotConfig({ ...parkingLotConfig, maxParkingMinutes: Number(e.target.value) });
+                  }}
+                  className="w-full accent-indigo-500 cursor-pointer"
                 />
               </div>
 
-              <div>
-                <label className="text-xs text-gray-400 block mb-1">유휴 주차 공간 오픈 시간 (예약 충돌 방지 적용)</label>
-                <input
-                  type="text"
-                  value={parkingLotConfig.operatingHours}
-                  onChange={(e) => handleProviderHoursChange(e.target.value)}
-                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none"
-                />
+              {/* 유휴 주차 공간 오픈 시간 (10분 단위 슬라이더 다이얼) */}
+              <div className="space-y-3 bg-gray-900 p-3.5 rounded-xl border border-gray-700">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-gray-300 font-bold">유휴 주차 공간 오픈 시간 설정 (10분 단위)</span>
+                  <span className="font-mono text-indigo-400 font-extrabold">{parkingLotConfig.operatingHours}</span>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-gray-800">
+                  <div>
+                    <div className="flex justify-between text-[11px] text-gray-400 mb-1">
+                      <span>오픈 시간 조절</span>
+                      <span className="font-mono text-emerald-400 font-bold">{minsToTime(providerOpenMins)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1430"
+                      step="10"
+                      value={providerOpenMins}
+                      onChange={(e) => {
+                        const newOpen = Number(e.target.value);
+                        if (newOpen < providerCloseMins) {
+                          handleProviderHoursChange(`${minsToTime(newOpen)} ~ ${minsToTime(providerCloseMins)}`);
+                        }
+                      }}
+                      className="w-full accent-indigo-500 cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[11px] text-gray-400 mb-1">
+                      <span>마감 시간 조절</span>
+                      <span className="font-mono text-indigo-400 font-bold">{minsToTime(providerCloseMins)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="10"
+                      max="1440"
+                      step="10"
+                      value={providerCloseMins}
+                      onChange={(e) => {
+                        const newClose = Number(e.target.value);
+                        if (newClose > providerOpenMins) {
+                          handleProviderHoursChange(`${minsToTime(providerOpenMins)} ~ ${minsToTime(newClose)}`);
+                        }
+                      }}
+                      className="w-full accent-indigo-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
