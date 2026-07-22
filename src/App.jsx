@@ -353,7 +353,7 @@ export default function App() {
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   };
 
-  // 🔥 추천 기준별 우선순위 정렬 로직 적용
+  // 🔥 추천 기준별 우선순위 정렬 로직 (종합추천: 시간 > 거리/요금 균등(50:50) > 남은 주차대수(공영만))
   const recommendedLotId = (() => {
     const validLots = parkingLots.map(lot => {
       const details = getLotReservationDetails(lot);
@@ -385,22 +385,28 @@ export default function App() {
       const publicSpotBonusB = lotB.type === 'public' ? -spotsB * 10 : 0;
 
       if (recommendCriterion === 'distance') {
-        // 거리우선: 거리 > 시간 > 요금 > 남은 주차대수(공영만)
+        // 거리 우선: 거리 > 시간 > 요금 > 남은 주차대수(공영만)
         if (distA !== distB) return distA - distB;
         if (timeDiffA !== timeDiffB) return timeDiffA - timeDiffB;
         if (priceA !== priceB) return priceA - priceB;
         return publicSpotBonusA - publicSpotBonusB;
       } else if (recommendCriterion === 'price') {
-        // 가격우선: 가격 > 시간 > 거리 > 남은 주차대수(공영만)
+        // 가격 우선: 가격 > 시간 > 거리 > 남은 주차대수(공영만)
         if (priceA !== priceB) return priceA - priceB;
         if (timeDiffA !== timeDiffB) return timeDiffA - timeDiffB;
         if (distA !== distB) return distA - distB;
         return publicSpotBonusA - publicSpotBonusB;
       } else {
-        // 종합추천: 시간 > 거리 > 요금 > 남은 주차대수(공영만)
+        // 종합 추천: 시간 > 거리와 요금 균등(50:50) > 남은 주차대수(공영만)
         if (timeDiffA !== timeDiffB) return timeDiffA - timeDiffB;
-        if (distA !== distB) return distA - distB;
-        if (priceA !== priceB) return priceA - priceB;
+
+        const maxDist = 500;
+        const maxPrice = 6000;
+        const scoreA = (distA / maxDist) * 0.5 + (priceA / maxPrice) * 0.5;
+        const scoreB = (distB / maxDist) * 0.5 + (priceB / maxPrice) * 0.5;
+
+        if (Math.abs(scoreA - scoreB) > 0.001) return scoreA - scoreB;
+
         return publicSpotBonusA - publicSpotBonusB;
       }
     });
@@ -537,7 +543,7 @@ export default function App() {
                 activeTab === 'user' ? 'bg-blue-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              운전자 🚗
+              🚗 운전자
             </button>
             <button
               onClick={() => setActiveTab('provider')}
@@ -545,7 +551,7 @@ export default function App() {
                 activeTab === 'provider' ? 'bg-indigo-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              제공자 🏠
+              🏠 제공자
             </button>
             <button
               onClick={() => setActiveTab('iot')}
@@ -553,7 +559,7 @@ export default function App() {
                 activeTab === 'iot' ? 'bg-emerald-600 text-white font-bold shadow' : 'text-gray-400 hover:text-white'
               }`}
             >
-              현장 IoT 📟
+              📟 현장 IoT
             </button>
           </div>
         </div>
@@ -641,7 +647,7 @@ export default function App() {
                 <span className="text-gray-500 text-[11px]">최적 추천 자동 선택됨</span>
               </div>
 
-              {/* 추천 기준 선택 탭 UI (예약시간순 삭제됨) */}
+              {/* 추천 기준 선택 탭 UI */}
               <div className="bg-gray-800/90 p-2 rounded-xl border border-gray-700 flex items-center justify-between text-xs overflow-x-auto">
                 <span className="text-gray-400 font-bold ml-1 shrink-0">추천 기준:</span>
                 <div className="flex gap-1 shrink-0">
