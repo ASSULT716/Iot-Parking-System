@@ -3,8 +3,24 @@ import { Volume2, VolumeX, Car, ShieldAlert, Clock, PhoneCall, X, Zap, Bluetooth
 
 export default function IoTSimulator({ 
   reservationData, 
-  parkingAddress = "제주특별자치도 제주시 북성로 13 (우진해장국 옆 공유주차면 #A-102)" 
+  parkingAddress = "제주특별자치도 제주시 북성로 13 (우진해장국 옆 공유주차면 #A-102)",
+  terminalName,
+  spotName
 }) {
+  // 💡 IoT 터미널 이름 및 주차면 번호 동적 결정 Logic
+  // 1순위: reservationData 내 항목 -> 2순위: 개별 Prop -> 3순위: parkingAddress에서 #구역명 파싱
+  const parsedSpotFromAddress = parkingAddress.match(/#[\w-]+/)?.[0] || '';
+  
+  const displaySpotName = reservationData?.spotName 
+    || reservationData?.spotNumber 
+    || spotName 
+    || parsedSpotFromAddress 
+    || '공유주차면';
+
+  const displayTerminalName = reservationData?.terminalName 
+    || terminalName 
+    || (displaySpotName.startsWith('#') ? `IoT TERMINAL ${displaySpotName}` : `IoT TERMINAL #${displaySpotName}`);
+
   // IoT 가상 상태
   const [isVehicleDetected, setIsVehicleDetected] = useState(false);     // 초음파 센서
   const [isBluetoothConnected, setIsBluetoothConnected] = useState(false); // 예약자 블루투스 현재 연동 여부
@@ -57,7 +73,7 @@ export default function IoTSimulator({
     setIsBuzzerActive(false);
   };
 
-  // 💡 [추가] 입차 중 한 번이라도 BLE 연결 성공 시 세션 유지, 출차 시 세션 초기화
+  // 입차 중 한 번이라도 BLE 연결 성공 시 세션 유지, 출차 시 세션 초기화
   useEffect(() => {
     if (!isVehicleDetected) {
       // 출차 시 인증 세션 초기화
@@ -81,7 +97,7 @@ export default function IoTSimulator({
       }
       return {
         type: 'EMPTY',
-        text: `🟢 [예약 가능]\n외부인 주차 가능 구역\n#A-102\n고객센터\n1588-0000`,
+        text: `🟢 [예약 가능]\n외부인 주차 가능 구역\n${displaySpotName}\n고객센터\n1588-0000`,
         color: 'bg-emerald-950 border-emerald-500 text-emerald-400',
         ledBg: 'bg-emerald-500/20'
       };
@@ -116,7 +132,6 @@ export default function IoTSimulator({
       timerInterval = setInterval(() => {
         setIllegalSeconds((prev) => {
           const nextSec = prev + 1;
-          // 5분(300초) 달성 시, 이전에 닫은 적이 없어야만 팝업 표시
           if (nextSec >= 300 && !hasClosedPoliceModal) {
             setShowPoliceModal(true);
           }
@@ -127,7 +142,7 @@ export default function IoTSimulator({
       stopBuzzer();
       setIllegalSeconds(0);
       setShowPoliceModal(false);
-      setHasClosedPoliceModal(false); // 미인증 상태 해제 시 (출차 또는 BLE 연결 성공) 닫기 플래그 리셋
+      setHasClosedPoliceModal(false);
     }
 
     return () => {
@@ -139,7 +154,7 @@ export default function IoTSimulator({
   // 모달 닫기 핸들러
   const handleClosePoliceModal = () => {
     setShowPoliceModal(false);
-    setHasClosedPoliceModal(true); // 현 회차 동안은 재호출 방지
+    setHasClosedPoliceModal(true);
   };
 
   // 시연용 5분 강제 패스 기능
@@ -163,7 +178,8 @@ export default function IoTSimulator({
       <div className="flex justify-between items-center pb-3 mb-4 border-b border-gray-800">
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 rounded-full bg-green-500 animate-ping" />
-          <span className="text-xs font-bold text-gray-400">IoT TERMINAL #A-102</span>
+          {/* 💡 동적 터미널 명칭 적용 */}
+          <span className="text-xs font-bold text-gray-400">{displayTerminalName}</span>
         </div>
         <div className="flex items-center gap-2 text-xs bg-gray-900 px-2 py-1 rounded">
           {isBuzzerActive ? (
@@ -226,7 +242,6 @@ export default function IoTSimulator({
 
           <div className="flex justify-between items-center text-[11px] text-red-200 pt-1">
             <span>5분 경과 시 112 자동 긴급신고</span>
-            {/* 시연용 Fast-Forward 버튼 */}
             <button
               onClick={handleTrigger5MinPass}
               className="px-2 py-1 bg-red-700 hover:bg-red-600 text-white font-bold rounded flex items-center gap-1 shadow transition-colors"

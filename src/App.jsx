@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { 
   Navigation, MapPin, Clock, CreditCard, Car, Settings, 
   Phone, ShieldCheck, TrendingUp, ChevronRight, Sparkles, UserCheck, 
-  Layers, Footprints, CheckCircle2, Plus, Minus
+  CheckCircle2, Plus, Minus, AlertTriangle
 } from 'lucide-react';
-import InteractiveMap, { DESTINATION_GEO } from './InteractiveMap';
+import InteractiveMap from './InteractiveMap';
 import IoTSimulator from './IoTSimulator';
 
 export default function App() {
@@ -16,7 +16,7 @@ export default function App() {
     carPlate: '171허 2251'
   });
 
-  // 실제 위도(lat), 경도(lng) 좌표가 적용된 주차장 리스트
+  // 주차장 리스트 (사설 30분 2000~3000원/시간당 3000~6000원, 공영 30분 1000~2000원/시간당 2000~3000원)
   const [parkingLots] = useState([
     {
       id: 'A-102',
@@ -28,7 +28,8 @@ export default function App() {
       walkTime: '도보 30초',
       totalSpots: 1,
       availableSpots: 1,
-      hourlyRate: 2000,
+      baseRate30: 2000,
+      hourlyRate: 3600,
       availableTimeSlots: ['현재 ~ 16:00', '16:00 ~ 18:00', '18:00 ~ 20:00'],
       isRecommend: true,
       lat: 33.51165,
@@ -44,11 +45,63 @@ export default function App() {
       walkTime: '도보 2분',
       totalSpots: 3,
       availableSpots: 2,
-      hourlyRate: 1800,
+      baseRate30: 2500,
+      hourlyRate: 4200,
       availableTimeSlots: ['현재 ~ 15:00', '15:00 ~ 19:00'],
       isRecommend: false,
       lat: 33.51230,
       lng: 126.52180
+    },
+    {
+      id: 'C-105',
+      name: '삼도1동 골목 민간 공유주차면 #C-105',
+      type: 'private',
+      typeLabel: '사설·주택가 공유',
+      address: '제주특별자치도 제주시 전농로 42',
+      distance: '180m',
+      walkTime: '도보 2분 30초',
+      totalSpots: 1,
+      availableSpots: 1,
+      baseRate30: 3000,
+      hourlyRate: 5400,
+      availableTimeSlots: ['현재 ~ 18:00', '18:00 ~ 22:00'],
+      isRecommend: false,
+      lat: 33.51090,
+      lng: 126.52250
+    },
+    {
+      id: 'D-302',
+      name: '무근성 마을 민간 공유주차면 #D-302',
+      type: 'private',
+      typeLabel: '사설·주택가 공유',
+      address: '제주특별자치도 제주시 무근성7길 8',
+      distance: '250m',
+      walkTime: '도보 3분 30초',
+      totalSpots: 2,
+      availableSpots: 1,
+      baseRate30: 2200,
+      hourlyRate: 4800,
+      availableTimeSlots: ['현재 ~ 14:30', '15:00 ~ 21:00'],
+      isRecommend: false,
+      lat: 33.51410,
+      lng: 126.51920
+    },
+    {
+      id: 'E-108',
+      name: '칠성로 상가 민간 공유주차면 #E-108',
+      type: 'private',
+      typeLabel: '사설·주택가 공유',
+      address: '제주특별자치도 제주시 칠성로길 18',
+      distance: '310m',
+      walkTime: '도보 4분',
+      totalSpots: 1,
+      availableSpots: 1,
+      baseRate30: 2000,
+      hourlyRate: 3800,
+      availableTimeSlots: ['현재 ~ 17:00', '17:00 ~ 21:00'],
+      isRecommend: false,
+      lat: 33.51380,
+      lng: 126.52510
     },
     {
       id: 'PUB-1',
@@ -60,7 +113,8 @@ export default function App() {
       walkTime: '도보 3분',
       totalSpots: 80,
       availableSpots: 14,
-      hourlyRate: 1000,
+      baseRate30: 1000,
+      hourlyRate: 2400,
       availableTimeSlots: ['24시간 운영 (입차 순)'],
       isRecommend: false,
       lat: 33.51010,
@@ -76,30 +130,50 @@ export default function App() {
       walkTime: '도보 5분',
       totalSpots: 45,
       availableSpots: 3,
-      hourlyRate: 1000,
+      baseRate30: 1500,
+      hourlyRate: 3000,
       availableTimeSlots: ['24시간 운영 (입차 순)'],
       isRecommend: false,
       lat: 33.51310,
       lng: 126.52350
+    },
+    {
+      id: 'PUB-3',
+      name: '탑동 해안공영주차장',
+      type: 'public',
+      typeLabel: '지자체 공영',
+      address: '제주특별자치도 제주시 탑동로 20',
+      distance: '420m',
+      walkTime: '도보 6분',
+      totalSpots: 120,
+      availableSpots: 28,
+      baseRate30: 1000,
+      hourlyRate: 2000,
+      availableTimeSlots: ['24시간 운영 (입차 순)'],
+      isRecommend: false,
+      lat: 33.51620,
+      lng: 126.52210
     }
   ]);
 
   const [selectedLot, setSelectedLot] = useState(parkingLots[0]);
   
-  // 기존 시간 단위 -> 10분 단위 (기본 30분 설정)
+  // 10분 단위 선택 (기본 30분)
   const [selectedMinutes, setSelectedMinutes] = useState(30);
 
+  // 예약 상태
   const [reservation, setReservation] = useState({
     isReserved: false,
     reservedPlate: '',
     userName: '',
-    timeSlot: ''
+    timeSlot: '',
+    reservedLot: null
   });
 
   const [parkingLotConfig, setParkingLotConfig] = useState({
     name: '제주시 삼도이동 주택가 공유주차면 #A-102',
     address: '제주특별자치도 제주시 북성로 13',
-    hourlyRate: 2000,
+    hourlyRate: 3600,
     maxDailyRate: 15000,
     operatingHours: '08:00 ~ 22:00',
     todayEarnings: 16000
@@ -107,14 +181,20 @@ export default function App() {
 
   const [showArsModal, setShowArsModal] = useState(false);
 
-  // 💡 요금 계산 로직 (20분 이내 회차 무료, 10분 단위 계산)
-  const calculateFee = (hourlyRate, minutes) => {
-    if (minutes <= 20) return 0; // 초기 20분 이내 회차 무료
-    const ratePer10Min = hourlyRate / 6;
-    return Math.round((minutes / 10) * ratePer10Min);
+  // 요금 계산 로직 (20분 이내 회차 무료, 최초 30분 기본요금 + 30분 초과시 10분 단위 시간당 요금 적용)
+  const calculateFee = (lot, minutes) => {
+    if (minutes <= 20) return 0;
+    const baseFee = lot.baseRate30 || 2000;
+    if (minutes <= 30) return baseFee;
+
+    const extraMinutes = minutes - 30;
+    const extraTenMins = Math.ceil(extraMinutes / 10);
+    const ratePer10Min = lot.hourlyRate / 6;
+
+    return baseFee + Math.round(extraTenMins * ratePer10Min);
   };
 
-  // 💡 시간을 보기 쉽게 포맷팅 (예: 20분, 1시간 10분)
+  // 시간 포맷팅 함수
   const formatMinutesText = (mins) => {
     if (mins < 60) return `${mins}분`;
     const hours = Math.floor(mins / 60);
@@ -123,18 +203,24 @@ export default function App() {
   };
 
   const handleBooking = () => {
-    const calculatedFee = calculateFee(selectedLot.hourlyRate, selectedMinutes);
+    if (selectedLot.type === 'public') {
+      alert('공영주차장은 사전 예약을 지원하지 않습니다. 현장 선착순으로 이용해주세요.');
+      return;
+    }
+
+    const calculatedFee = calculateFee(selectedLot, selectedMinutes);
     const timeText = formatMinutesText(selectedMinutes);
 
     setReservation({
       isReserved: true,
       reservedPlate: userProfile.carPlate,
       userName: userProfile.name,
-      timeSlot: `현재 ~ ${timeText} 후`
+      timeSlot: `현재 ~ ${timeText} 후`,
+      reservedLot: selectedLot
     });
 
     const feeMsg = calculatedFee === 0 ? '회차 무료(0원)' : `${calculatedFee.toLocaleString()}원`;
-    alert(`🎉 [${selectedLot.name}] 예약이 확정되었습니다!\n이용 예정 시간: ${timeText} (${feeMsg})\n내비게이션으로 길안내를 시작합니다.`);
+    alert(`🎉 [${selectedLot.name}] 예약이 확정되었습니다!\n이용 예정 시간: ${timeText} (${feeMsg})\nT map 으로 길안내를 시작합니다.`);
   };
 
   const handleCancelBooking = () => {
@@ -142,9 +228,15 @@ export default function App() {
       isReserved: false,
       reservedPlate: '',
       userName: '',
-      timeSlot: ''
+      timeSlot: '',
+      reservedLot: null
     });
   };
+
+  // 현장 IoT 단말기에 전달할 주차장 정보 동적 계산
+  const currentIotTarget = reservation.isReserved && reservation.reservedLot 
+    ? reservation.reservedLot 
+    : selectedLot;
 
   return (
     <div className="min-h-screen bg-gray-900 text-gray-100 font-sans pb-12">
@@ -188,7 +280,7 @@ export default function App() {
         {activeTab === 'user' && (
           <div className="space-y-4">
             
-            {/* 내 프로필 카드 */}
+            {/* 프로필 카드 */}
             <div className="bg-gray-800/80 p-4 rounded-2xl border border-gray-700/60 shadow-lg">
               <div className="flex justify-between items-center mb-2">
                 <span className="text-xs text-gray-400 font-bold uppercase tracking-wider">내 프로필 & 차량번호</span>
@@ -229,7 +321,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* 🗺️ 인터랙티브 드래그/줌 가능 지도 컴포넌트 */}
+            {/* 지도 컴포넌트 */}
             <InteractiveMap
               parkingLots={parkingLots}
               selectedLot={selectedLot}
@@ -239,7 +331,7 @@ export default function App() {
             {/* 주차장 리스트 */}
             <div className="space-y-2.5">
               <div className="text-xs font-bold text-gray-300 flex items-center justify-between px-1">
-                <span>목적지 주변 주차장 목록</span>
+                <span>목적지 주변 주차장 목록 ({parkingLots.length}곳)</span>
                 <span className="text-gray-500 text-[11px]">카드 선택 시 지도 위치 동기화</span>
               </div>
 
@@ -271,10 +363,12 @@ export default function App() {
                         )}
                       </div>
                       <div className="text-right">
-                        <span className="text-sm font-black text-amber-400">
-                          {lot.hourlyRate.toLocaleString()}원
-                        </span>
-                        <span className="text-[10px] text-gray-400"> / 시간</span>
+                        <div className="text-sm font-black text-amber-400">
+                          최초 30분 {lot.baseRate30.toLocaleString()}원
+                        </div>
+                        <div className="text-[10px] text-gray-400">
+                          시간당 {lot.hourlyRate.toLocaleString()}원
+                        </div>
                       </div>
                     </div>
 
@@ -318,102 +412,125 @@ export default function App() {
                 </span>
               </div>
 
-              {/* 💡 10분 단위 선택 콘트롤 조작부 */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between bg-gray-900 p-2 rounded-xl border border-gray-700">
-                  <button
-                    onClick={() => setSelectedMinutes((prev) => Math.max(10, prev - 10))}
-                    className="w-10 h-10 bg-gray-800 hover:bg-gray-700 active:bg-gray-600 text-white font-bold rounded-lg flex items-center justify-center transition-colors"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <div className="text-center">
-                    <div className="text-base font-extrabold text-white">
-                      {formatMinutesText(selectedMinutes)}
-                    </div>
-                    {selectedMinutes <= 20 ? (
-                      <span className="text-[10px] font-extrabold text-emerald-400">
-                        ✨ 20분 이내 회차 무료
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-gray-400">
-                        10분당 약 {Math.round(selectedLot.hourlyRate / 6).toLocaleString()}원
-                      </span>
-                    )}
+              {/* 공영 주차장인 경우: 예약 불가 안내 */}
+              {selectedLot.type === 'public' ? (
+                <div className="p-4 bg-gray-900/90 rounded-xl border border-amber-500/40 space-y-3 text-center">
+                  <div className="text-xs font-bold text-amber-400 flex items-center justify-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4" /> 지자체 공영주차장 이용 안내
+                  </div>
+                  <div className="text-xs text-gray-300 leading-relaxed">
+                    공영주차장은 사전 예약이 불가능하며, <br />
+                    <span className="text-emerald-400 font-bold">현장 입차 순(선착순)</span>으로 운영됩니다.
                   </div>
                   <button
-                    onClick={() => setSelectedMinutes((prev) => prev + 10)}
-                    className="w-10 h-10 bg-gray-800 hover:bg-gray-700 active:bg-gray-600 text-white font-bold rounded-lg flex items-center justify-center transition-colors"
+                    disabled
+                    className="w-full py-3 bg-gray-800/60 text-gray-500 font-bold rounded-xl text-xs cursor-not-allowed border border-gray-700/50"
                   >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Quick selection preset buttons */}
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
-                  {[10, 20, 30, 40, 60, 90, 120].map((min) => (
-                    <button
-                      key={min}
-                      onClick={() => setSelectedMinutes(min)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                        selectedMinutes === min
-                          ? 'bg-blue-600 text-white shadow border border-blue-400'
-                          : 'bg-gray-900 text-gray-400 border border-gray-700 hover:text-white'
-                      }`}
-                    >
-                      {min <= 20 ? `${min}분 (무료)` : min >= 60 ? `${min / 60}시간` : `${min}분`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* 예상 요금 표시 */}
-              <div className="bg-gray-900 p-3.5 rounded-xl border border-gray-700/80 flex items-center justify-between">
-                <div className="text-xs text-gray-400 flex items-center gap-1">
-                  <span>예상 선결제 금액</span>
-                  {selectedMinutes <= 20 && (
-                    <span className="text-[10px] bg-emerald-500/20 text-emerald-400 font-bold px-1.5 py-0.5 rounded">
-                      회차 혜택 적용
-                    </span>
-                  )}
-                </div>
-                <div className="text-lg font-black text-amber-400">
-                  {calculateFee(selectedLot.hourlyRate, selectedMinutes).toLocaleString()} 원
-                </div>
-              </div>
-
-              {reservation.isReserved ? (
-                <div className="space-y-2">
-                  <div className="p-3 bg-blue-950/80 border border-blue-500/50 rounded-xl text-xs text-blue-200 flex items-center justify-between">
-                    <div>
-                      <div className="font-bold">현재 예약 완료됨</div>
-                      <div>차량: {reservation.reservedPlate}</div>
-                    </div>
-                    <span className="bg-blue-600 text-white font-bold px-2 py-1 rounded text-[10px]">
-                      IoT 동기화 중
-                    </span>
-                  </div>
-                  <button
-                    onClick={handleCancelBooking}
-                    className="w-full py-3 bg-red-900/40 hover:bg-red-900/60 border border-red-700/50 text-red-300 font-bold rounded-xl text-xs transition-colors"
-                  >
-                    예약 취소하기
+                    공영주차장은 예약 불가 (선착순 입차)
                   </button>
                 </div>
               ) : (
-                <button
-                  onClick={handleBooking}
-                  className="w-full py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black rounded-xl text-sm shadow-xl shadow-blue-600/25 transition-all flex items-center justify-center gap-2"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  {selectedMinutes <= 20
-                    ? `${formatMinutesText(selectedMinutes)} 예약 (회차 무료) & 카카오내비`
-                    : `${formatMinutesText(selectedMinutes)} 예약 선결제 & 카카오내비`}
-                </button>
+                /* 사설 공유 주차장인 경우: 예약 및 시간 설정 가능 */
+                <>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between bg-gray-900 p-2 rounded-xl border border-gray-700">
+                      <button
+                        onClick={() => setSelectedMinutes((prev) => Math.max(10, prev - 10))}
+                        className="w-10 h-10 bg-gray-800 hover:bg-gray-700 active:bg-gray-600 text-white font-bold rounded-lg flex items-center justify-center transition-colors"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <div className="text-center">
+                        <div className="text-base font-extrabold text-white">
+                          {formatMinutesText(selectedMinutes)}
+                        </div>
+                        {selectedMinutes <= 20 ? (
+                          <span className="text-[10px] font-extrabold text-emerald-400">
+                            ✨ 20분 이내 회차 무료
+                          </span>
+                        ) : selectedMinutes <= 30 ? (
+                          <span className="text-[10px] text-amber-300 font-bold">
+                            최초 30분 기본 요금 ({selectedLot.baseRate30.toLocaleString()}원)
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-gray-400">
+                            30분 초과 10분당 약 {Math.round(selectedLot.hourlyRate / 6).toLocaleString()}원
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => setSelectedMinutes((prev) => prev + 10)}
+                        className="w-10 h-10 bg-gray-800 hover:bg-gray-700 active:bg-gray-600 text-white font-bold rounded-lg flex items-center justify-center transition-colors"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex gap-1.5 overflow-x-auto pb-1">
+                      {[10, 20, 30, 40, 60, 90, 120].map((min) => (
+                        <button
+                          key={min}
+                          onClick={() => setSelectedMinutes(min)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+                            selectedMinutes === min
+                              ? 'bg-blue-600 text-white shadow border border-blue-400'
+                              : 'bg-gray-900 text-gray-400 border border-gray-700 hover:text-white'
+                          }`}
+                        >
+                          {min <= 20 ? `${min}분 (무료)` : min >= 60 ? `${min / 60}시간` : `${min}분`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="bg-gray-900 p-3.5 rounded-xl border border-gray-700/80 flex items-center justify-between">
+                    <div className="text-xs text-gray-400 flex items-center gap-1">
+                      <span>예상 선결제 금액</span>
+                      {selectedMinutes <= 20 && (
+                        <span className="text-[10px] bg-emerald-500/20 text-emerald-400 font-bold px-1.5 py-0.5 rounded">
+                          회차 혜택 적용
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-lg font-black text-amber-400">
+                      {calculateFee(selectedLot, selectedMinutes).toLocaleString()} 원
+                    </div>
+                  </div>
+
+                  {reservation.isReserved ? (
+                    <div className="space-y-2">
+                      <div className="p-3 bg-blue-950/80 border border-blue-500/50 rounded-xl text-xs text-blue-200 flex items-center justify-between">
+                        <div>
+                          <div className="font-bold">현재 예약 완료됨 [{reservation.reservedLot?.name}]</div>
+                          <div>차량: {reservation.reservedPlate}</div>
+                        </div>
+                        <span className="bg-blue-600 text-white font-bold px-2 py-1 rounded text-[10px]">
+                          IoT 동기화 중
+                        </span>
+                      </div>
+                      <button
+                        onClick={handleCancelBooking}
+                        className="w-full py-3 bg-red-900/40 hover:bg-red-900/60 border border-red-700/50 text-red-300 font-bold rounded-xl text-xs transition-colors"
+                      >
+                        예약 취소하기
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={handleBooking}
+                      className="w-full py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black rounded-xl text-sm shadow-xl shadow-blue-600/25 transition-all flex items-center justify-center gap-2"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      {selectedMinutes <= 20
+                        ? `${formatMinutesText(selectedMinutes)} 예약 (회차 무료) & T map`
+                        : `${formatMinutesText(selectedMinutes)} 예약 선결제 & T map`}
+                    </button>
+                  )}
+                </>
               )}
             </div>
 
-            {/* ARS 안내 */}
+            {/* ARS 안내 버튼 */}
             <button
               onClick={() => setShowArsModal(true)}
               className="w-full p-3.5 bg-emerald-950/60 border border-emerald-500/40 hover:bg-emerald-900/40 rounded-2xl text-left flex items-center justify-between transition-all"
@@ -508,13 +625,13 @@ export default function App() {
         {activeTab === 'iot' && (
           <div className="space-y-3">
             <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-xl text-xs text-emerald-300 flex items-center justify-between">
-              <span>현장 단말기 연동 상태</span>
-              <span className="font-bold">ON-LINE</span>
+              <span>연동 현장: <strong className="text-white">{currentIotTarget.name}</strong></span>
+              <span className="font-bold text-emerald-400">ON-LINE</span>
             </div>
             
             <IoTSimulator 
               reservationData={reservation} 
-              parkingAddress="제주특별자치도 제주시 북성로 13 (우진해장국 옆 공유주차면 #A-102)"
+              parkingAddress={`${currentIotTarget.name} (${currentIotTarget.address})`}
             />
           </div>
         )}
@@ -524,18 +641,37 @@ export default function App() {
       {showArsModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-gray-900 border border-gray-700 rounded-3xl p-6 max-w-xs w-full text-center space-y-4 shadow-2xl">
-            <div className="w-12 h-12 bg-emerald-500/20 text-emerald-400 rounded-2xl flex items-center justify-center mx-auto">
-              <Phone className="w-6 h-6 animate-bounce" />
-            </div>
-            <div>
-              <div className="text-xs text-emerald-400 font-bold mb-1">디지털 약자 배려 ARS 서비스</div>
-              <div className="text-lg font-black text-white">1588-0000</div>
-              <div className="text-xs text-gray-400 mt-2">
-                단말기 표지판에 적힌 <br />
-                <span className="text-amber-400 font-bold">주차면 ID: #A-102</span> 번을 누르시면 <br />
-                전화 통화로 간편 결제 및 예약이 완료됩니다.
-              </div>
-            </div>
+            {selectedLot.type === 'public' ? (
+              <>
+                <div className="w-12 h-12 bg-amber-500/20 text-amber-400 rounded-2xl flex items-center justify-center mx-auto">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="text-xs text-amber-400 font-bold mb-1">공영주차장 이용 안내</div>
+                  <div className="text-sm font-black text-white">{selectedLot.name}</div>
+                  <div className="text-xs text-gray-300 mt-3 leading-relaxed">
+                    공영주차장은 현장 선착순 입차로 운영되며 <br />
+                    <span className="text-amber-400 font-bold">ARS 사전 예약을 지원하지 않습니다.</span><br />
+                    현장에 도착하신 순서대로 입차해주시기 바랍니다.
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="w-12 h-12 bg-emerald-500/20 text-emerald-400 rounded-2xl flex items-center justify-center mx-auto">
+                  <Phone className="w-6 h-6 animate-bounce" />
+                </div>
+                <div>
+                  <div className="text-xs text-emerald-400 font-bold mb-1">디지털 약자 배려 ARS 서비스</div>
+                  <div className="text-lg font-black text-white">1588-0000</div>
+                  <div className="text-xs text-gray-400 mt-2">
+                    단말기 표지판에 적힌 <br />
+                    <span className="text-amber-400 font-bold">주차면 ID: {selectedLot.id}</span> 번을 누르시면 <br />
+                    전화 통화로 간편 결제 및 예약이 완료됩니다.
+                  </div>
+                </div>
+              </>
+            )}
             <button
               onClick={() => setShowArsModal(false)}
               className="w-full py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-300 font-bold rounded-xl text-xs"
